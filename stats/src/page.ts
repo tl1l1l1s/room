@@ -44,7 +44,7 @@ details{margin-top:18px;border-color:var(--line)}summary{min-height:32px}li{marg
 #guestMsg{min-height:24px}#guestMsg:empty{display:none}#next{margin-top:20px}button:disabled{opacity:.6;cursor:wait}
 header{max-width:1240px;margin:auto;padding:22px 5vw;display:flex;align-items:center;border-bottom:1px solid var(--line);gap:6%}
 header strong{display:flex;align-items:center;gap:9px;font-size:22px;letter-spacing:-1px}
-header i{width:26px;height:26px;border-radius:7px;background:repeating-linear-gradient(115deg,#8d87df 0 3px,transparent 3px 5px),#ebebff}
+header #room-cat{display:flex;width:36px;height:28px}#room-cat svg{width:100%;height:100%}
 nav{display:flex;align-items:center;flex:1;gap:30px}
 #out,#range,#drawings footer button:last-child{margin-left:auto}
 :root{--paper:#fff;--ink:#17191e;--dim:#616773;--line:#eceef1;--accent:#227459;--soft:#f7f9fa}
@@ -79,9 +79,10 @@ select{background:var(--soft);color:var(--ink);border:0;border-radius:7px;paddin
 @media(max-width:650px){header{padding:12px 16px;flex-wrap:wrap;gap:8px}nav{flex-basis:100%;gap:16px}#drawings{grid-template-columns:1fr}.focus section{padding:16px}#range{width:auto;margin:0}#range button{min-height:40px}.top{gap:6px}.tile b,.tile:first-child b{font-size:22px}.tile{font-size:12px}#drawings button,nav button{min-height:44px}#login{margin-top:3vh}}
 header strong small{font:500 12px system-ui;letter-spacing:0;color:var(--dim)}
 </style>
+<script type="module" data-room-cat nonce="${nonce}" src="/room-cat.js"></script>
 </head>
 <body>
-<header><strong><i></i>Room${mock?' <small>데모</small>':''}</strong><nav id="nav" hidden>
+<header><strong><span id="room-cat" aria-hidden="true"></span>Room${mock?' <small>데모</small>':''}</strong><nav id="nav" hidden>
 <button id="overview">방문 통계</button>
 ${guest?'<button id="switchBook">방명록</button><button id="restrictions">차단 관리</button>':''}
 <button type="button" id="out">로그아웃</button></nav></header>

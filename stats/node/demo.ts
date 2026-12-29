@@ -49,6 +49,11 @@ const env: StatsEnv = { guest: async req => {
   return response;
 }, MODERATION_LIMITER:memoryLimiter(40), PREVIEW_LIMITER:memoryLimiter(120), DB: db, ALLOWED_ORIGINS: `http://localhost:${PORT}`, PROJECTS: projects.join(','), ADMIN_TOKEN: token, MOCK: true, ADMIN_LIMITER: memoryLimiter(10) };
 createServer((req, res) => {
+  if (req.url === '/room-cat.js') {
+    res.writeHead(200, {'Content-Type':'text/javascript; charset=utf-8'});
+    res.end(readFileSync(new URL('../../app/public/room-cat.js', import.meta.url)));
+    return;
+  }
   void handle(new Request('http://127.0.0.1:'+PORT + (req.url ?? '/'), { method: req.method, headers: { Origin:req.headers.origin==='http://localhost:'+PORT?'http://127.0.0.1:'+PORT:req.headers.origin??'', Authorization: req.headers.authorization ?? '' } }), env)
     .then(async r => { res.writeHead(r.status, Object.fromEntries(r.headers)); res.end(Buffer.from(await r.arrayBuffer())); });
 }).listen(PORT, '127.0.0.1', () => console.log(`모의 데이터입니다. 실제 방문 기록이 아닙니다.\n주소: http://localhost:${PORT}/admin\n비밀번호: ${token}`));
