@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "test:screens": "playwright test",
     "test:screens:update": "playwright test --update-snapshots",
-    "models": "node tools/copy-models.mjs"
+    "models": "node tools/copy-models.mjs",
+    "lint": "eslint src --max-warnings=0"
   },
   "dependencies": {
     "@pixiv/three-vrm": "^3.6.1",
@@ -20,11 +21,15 @@
     "three": "^0.169.0"
   },
   "devDependencies": {
+    "@babel/core": "^8.1.9",
+    "@babel/eslint-parser": "^8.1.8",
     "@playwright/test": "^1.66.0",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.169.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "typescript": "^7.0.2",
     "vite": "^8.4.4"
   }

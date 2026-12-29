@@ -7,7 +7,7 @@ await p.route('**/*',r=>r.request().url().startsWith('http://127.0.0.1:5200/')?r
 for(const [act,month,day=4] of [['phone',1],['drink',1],['drink',7,4],['drink',7,5],['drink',10,12]]){
  await p.clock.setFixedTime(new Date(2026,month-1,day,12))
  await p.goto('http://127.0.0.1:5200/?time=day&weather=clear&fx=0&act='+act+'&month='+month+'&temp='+(month===1?1:month===10?15:29))
- await p.waitForFunction(()=>window.__dbg?.avatar.shown&&window.__dbg.avatar.vrm!=null)
+ await p.waitForFunction(()=>window.__dbg?.avatar.vrm!=null && !document.getElementById("boot"))
  const report=await p.evaluate(async ([act,month,step])=>{
  const {SHOW}=await import('/src/room/shared.ts')
  const kind=Object.keys(SHOW).filter(k=>k.startsWith('cup_')&&SHOW[k].cur>.5)

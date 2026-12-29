@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent as RKey, type PointerEvent as RPointer } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as RKey, type PointerEvent as RPointer } from 'react';
 import { ytId } from '../data/markdown';
 import { type Lang } from '../core/preferences';
 import { UI } from '../i18n';
@@ -21,7 +21,7 @@ function ZoomPic({ shot, alt, z, set, gone }: { shot: Shot; alt: string; z: Zoom
   const c = lim(z), ready = box.w > 0 && box.h > 0;
   useEffect(() => { if (ready && (c.x !== z.x || c.y !== z.y)) set(lim); });
   const live = useRef({ c, lim, set }); live.current = { c, lim, set };
-  const rel = (e: { clientX: number; clientY: number }): { x: number; y: number } => { const b = ref.current!.getBoundingClientRect(); return { x: e.clientX - b.left - b.width / 2, y: e.clientY - b.top - b.height / 2 }; };
+  const rel = useCallback((e: { clientX: number; clientY: number }): { x: number; y: number } => { const b = ref.current!.getBoundingClientRect(); return { x: e.clientX - b.left - b.width / 2, y: e.clientY - b.top - b.height / 2 }; }, [ref]);
   const zoomAt = (s2: number, px: number, py: number): void => { const { c: v, lim: l, set: st } = live.current, k = s2 / v.s; st(() => l({ ...v, s: s2, x: px - (px - v.x) * k, y: py - (py - v.y) * k })); };
   const pts = useRef(new Map<number, { x: number; y: number }>()), multi = useRef(false);
   const act = useRef<{ kind: 'drag'; px: number; py: number; x: number; y: number; moved: boolean; onPic: boolean } | { kind: 'pinch'; d: number; mx: number; my: number; s: number; x: number; y: number } | null>(null);
@@ -69,8 +69,7 @@ function ZoomPic({ shot, alt, z, set, gone }: { shot: Shot; alt: string; z: Zoom
       else if (v.s > 1) { e.preventDefault(); st(x => l({ ...x, x: x.x - e.deltaX, y: x.y - e.deltaY })); }
     };
     el.addEventListener('wheel', f, { passive: false }); return () => el.removeEventListener('wheel', f);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [ref, rel]);
   return (
     <div className={'zv' + (c.s > 1 ? ' in' : '')} data-part="picture" data-scale={Math.round(c.s * 100)} ref={ref} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
       {ready && <span className="zi" style={{ width: bw * c.s, height: bh * c.s, transform: 'translate(calc(-50% + ' + c.x + 'px),calc(-50% + ' + c.y + 'px))' }}><Img key={shot.url} p={shot} alt={alt} eager gone={gone} /></span>}

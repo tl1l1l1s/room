@@ -8,7 +8,7 @@ await p.route('**/*',r=>r.request().url().startsWith('http://127.0.0.1:5200/')?r
 await p.goto('http://127.0.0.1:5200/?act=idle&weather=clear&time=day&fx=0')
 await p.waitForFunction(()=>window.__roomInfo,undefined,{timeout:15000})
 await p.waitForFunction(()=>window.__dbg?.avatar.vrm!=null,undefined,{timeout:20000})
-await p.waitForFunction(()=>window.__dbg.avatar.shown)
+await p.waitForFunction(()=>!document.getElementById("boot"))
 const result=await p.evaluate(async()=>{
  const {avatar,poseVRM,QS}=window.__dbg,{restBehave}=await import("/src/avatar/behave.ts")
  const v=avatar.vrm, bones=Object.entries(v.humanoid.normalizedHumanBones).filter(([n])=>!n.includes('Eye'))

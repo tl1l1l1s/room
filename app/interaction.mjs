@@ -8,7 +8,7 @@ await p.route('**/*',r=>r.request().url().startsWith('http://127.0.0.1:5200/')?r
 for(const [month,day] of [[1,4],[7,4],[7,5]]){
  await p.clock.setFixedTime(new Date(2026,month-1,day,12))
  await p.goto('http://127.0.0.1:5200/?weather=clear&time=day&fx=0&month='+month+'&temp='+(month===1?0:30)+'&act=phone')
- await p.waitForFunction(()=>window.__dbg?.avatar.shown&&window.__dbg.avatar.vrm!=null)
+ await p.waitForFunction(()=>window.__dbg?.avatar.vrm!=null && !document.getElementById("boot"))
  await p.waitForTimeout(1200)
  console.log(await p.evaluate(async()=>{
  const d=window.__dbg,{pickVisit}=await import('/src/avatar/behave.ts')

@@ -1,5 +1,5 @@
 import { translate as tr, actionLabel } from '../i18n/desktop';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as RKey, type ReactNode } from 'react';
+import { useCallback, useEffectEvent, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as RKey, type ReactNode } from 'react';
 import { md, ytId } from '../data/markdown';
 import { loadWorks } from '../data/works';
 import { back as navBack, cameFrom, cameFromList, canBack, canForward, current, forward as navForward, go as navGo, HOME_T, index as navIndex, LIST_T, onNav, same, setTitle, type Target } from '../core/route';
@@ -42,7 +42,7 @@ export function PortfolioApp() {
   const go = (l: Loc): void => { setMissing(false); setLoc(l); };
   const [tag, setTag] = useState(''), [look, setLook] = useState<Look | null>(null), [bad, setBad] = useState<string[]>([]);
   const gone = (u: string): void => setBad(b => (b.includes(u) ? b : [...b, u]));
-  const liveShots = (c: Card): Shot[] => c.shots.filter(s => !bad.includes(s.url));
+  const liveShots = useCallback((c: Card): Shot[] => c.shots.filter(s => !bad.includes(s.url)), [bad]);
   const cats = useMemo(() => { const out: string[] = []; for (const c of cards) if (c.cat && !out.includes(c.cat)) out.push(c.cat); return out; }, [cards]);
   const catName = (c: string): string => (lang === 'en' && cards.find(x => x.cat === c && x.en?.category)?.en?.category) || c;
   const curTag = cats.includes(tag) ? tag : '';
@@ -50,8 +50,7 @@ export function PortfolioApp() {
   const byKey = (k: string | null): Card | null => (k ? cards.find(c => c.key === k) || null : null);
   const picked = loc.view === 'folder' ? byKey(loc.proj) : (steps ? null : shown.find(c => c.key === loc.proj) || shown[0] || null);
   const cur = loc.view === 'folder' ? picked : null;
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const shots = useMemo(() => (picked ? liveShots(picked) : []), [picked, bad]);
+  const shots = useMemo(() => (picked ? liveShots(picked) : []), [picked, liveShots]);
   const items = useMemo(() => (picked ? itemsOf(picked, lang, shots) : []), [picked, lang, shots]);
   const media = useMemo(() => (picked ? mediaOf(picked, lang, shots) : []), [picked, lang, shots]);
   const parts = useMemo(() => (picked ? partsOf(textOf(picked, lang).body_md) : null), [picked, lang]);
@@ -71,7 +70,7 @@ export function PortfolioApp() {
   const mAt = item?.id === 'media' && loc.shot !== null && media[loc.shot] ? loc.shot : null;
   const subId = steps && cur && item && item.kind !== 'link' && item.id !== 'about' ? item.id : null;
 
-  useEffect(() => { if (loc.view === 'folder' && cards.length && !byKey(loc.proj)) setLoc(HOME); });
+  useEffect(() => { if (loc.view === 'folder' && cards.length && !picked) setLoc(HOME); }, [loc.view, cards.length, picked]);
   useEffect(() => { if (!active) setLook(null); }, [active]);
   useEffect(() => setLook(null), [loc.view, loc.proj]);
   /* 없는 이름이면 주소도 목록으로 고쳐 기록에 남지 않게 한다 */
@@ -82,8 +81,7 @@ export function PortfolioApp() {
     const it = wantItem.current; wantItem.current = null;
     if (c) setLoc({ view: 'folder', proj: c.key, item: it, shot: null });
     else { setLoc(HOME); setMissing(true); if (current().kind === 'project') navGo(LIST_T, true); }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [want, got]);
+  }, [want, got, cards]);
   /* 기록의 칸마다 그때의 화면을 적어 두고, 뒤로나 앞으로 돌아오면 되살린다 */
   const snaps = useRef(new Map<number, { tag: string; loc: Loc; top: number }>());
   const comeTop = useRef<{ at: number; top: number } | null>(null);
@@ -106,7 +104,7 @@ export function PortfolioApp() {
     else setLoc(l => ({ view: 'gallery', proj: l.proj, item: null, shot: null }));
   }), []);
   const wasOn = useRef(false), title = cur ? textOf(cur, lang).title : null;
-  const target = (): Target => (cur ? (subId ? { kind: 'project', slug: cur.slug, item: subId } : { kind: 'project', slug: cur.slug }) : LIST_T);
+  const target = useCallback((): Target => (cur ? (subId ? { kind: 'project', slug: cur.slug, item: subId } : { kind: 'project', slug: cur.slug }) : LIST_T), [cur, subId]);
   useEffect(() => {
     if (!onScreen) { if (wasOn.current) { wasOn.current = false; if (current().kind !== 'home') navGo(HOME_T); setTitle(null); } return; }
     wasOn.current = true;
@@ -117,9 +115,15 @@ export function PortfolioApp() {
       navGo(to, !steps && c.kind === 'project' && to.kind === 'project' && c.slug === to.slug);
     }
     setTitle(title ?? UI[lang].projects);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onScreen, loc.view, cur?.slug, subId, steps, want, title, lang]);
-  useEffect(() => { if (onScreen && cur) countProject(cur.slug); }, [onScreen, cur?.slug]);
+  }, [onScreen, loc.view, cur?.slug, subId, steps, want, title, lang, target]);
+  const slug = cur?.slug;
+  useEffect(() => {
+    if (!onScreen || !slug) return;
+    const track = () => { if (document.visibilityState === 'visible') countProject(slug); };
+    track();
+    document.addEventListener('visibilitychange', track);
+    return () => document.removeEventListener('visibilitychange', track);
+  }, [onScreen, slug]);
   /* 위의 주소 맞추기보다 뒤에 있어야 새 칸에 적힌다 */
   useEffect(() => {
     if (!onScreen || want !== null || !same(target(), current())) return;
@@ -170,16 +174,19 @@ export function PortfolioApp() {
       : n === 0 && was.proj ? root.querySelector<HTMLElement>('#cards [data-key="' + CSS.escape(was.proj) + '"]') : null;
     to?.focus({ preventScroll: true });
   });
+  const escape = useEffectEvent(() => {
+    if (look) setLook(null); else if (sub) toOverview(); else toGallery();
+  });
+  const handlesEscape = active && (!!look || loc.view === 'folder');
   useEffect(() => {
-    if (!active || (!look && loc.view !== 'folder')) return;
+    if (!handlesEscape) return;
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return;
       e.stopPropagation(); e.preventDefault();
-      if (look) setLook(null); else if (sub) toOverview(); else toGallery();
+      escape();
     };
     document.addEventListener('keydown', onKey, true); return () => document.removeEventListener('keydown', onKey, true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, !!look, loc.view, loc.proj, loc.item, steps]);
+  }, [handlesEscape]);
 
   const pick = cards.some(c => c.en);
   const langOnly = pick ? <LangPick lang={lang} set={setLanguage} /> : got === 'wait' ? <span className="seg lang2 sk" aria-hidden="true" /> : null;

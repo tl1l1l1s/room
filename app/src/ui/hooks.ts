@@ -9,8 +9,7 @@ export function useOnShow(name: ViewName, load: () => void, opt: { atStart?: boo
   useEffect(() => {
     if (first.current) { first.current = false; if (opt.atStart) fn.current(); if (tick < 0 || opt.atStart) return; }
     if (tick >= 0) fn.current();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tick]);
+  }, [tick, opt.atStart]);
 }
 
 export function useCmd(to: AppName, fn: (name: string) => void): void {
