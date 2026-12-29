@@ -20,6 +20,10 @@ export function stallWatch(ms: number, onStall: () => void): { beat: () => void;
   return { beat: () => { at = Date.now(); }, stop: () => clearInterval(timer) };
 }
 
+export class HttpError extends Error {
+  readonly status: number; constructor(status: number) { super('HTTP ' + status); this.status = status; }
+}
+
 export async function fetchBytes(url: string, onProgress?: (loaded: number, total: number) => void, stallMs = STALL_MS): Promise<ArrayBuffer> {
   const ac = typeof AbortController === 'function' ? new AbortController() : null;
   let fail!: (e: Error) => void;
@@ -28,7 +32,7 @@ export async function fetchBytes(url: string, onProgress?: (loaded: number, tota
   const beat = watch.beat;
   const work = (async (): Promise<ArrayBuffer> => {
     const r = await fetch(url, ac ? { signal: ac.signal } : undefined); beat();
-    if (!r.ok) throw new Error(r.status + ' ' + url);
+    if (!r.ok) throw new HttpError(r.status);
     const total = +(r.headers?.get?.('content-length') ?? 0) || 0;
     const rd = r.body && typeof r.body.getReader === 'function' ? r.body.getReader() : null;
     if (!rd) return await r.arrayBuffer();

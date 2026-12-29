@@ -1,3 +1,4 @@
+import { illustration, messages, type ErrorKind } from '../branding/errors.js';
 import { language, subscribe } from './preferences';
 import { translate as tr } from '../i18n/desktop';
 /* WebGL이 없는 브라우저에서도 동작해야 하므로 three와 react를 불러오지 않는다. */
@@ -20,7 +21,7 @@ export const TEXT = {
   stopped: 'The room stopped drawing.'
 };
 const RETRY = 'Try again', PROJECTS = 'View projects \u2197', NO_OPEN = 'Could not open. Try again';
-interface Note { text: string; go?: () => void; label?: string }
+interface Note { kind?: ErrorKind; text: string; go?: () => void; label?: string }
 const st = { loading: true, lost: false, note: null as Note | null, noOpen: false };
 /** 그래픽 가속이 잠깐 막힌 경우에는 페이지를 새로 열면 풀릴 수 있다 */
 export const reload = (): void => { location.reload(); };
@@ -47,8 +48,26 @@ function paint(): void {
   if (!show) { if (!b.classList.contains('out')) { b.classList.add('out'); setTimeout(() => { if (b.classList.contains('out')) b.remove(); }, 700); } return; }
   const t = b.querySelector<HTMLElement>('#boot-t'), k = b.querySelector<HTMLButtonElement>('#boot-b'), n = st.note, lang = language();
   b.classList.remove('out'); b.classList.toggle('fail', !!n);
-  const text = tr(n ? n.text : TEXT.busy); if (t) { if (t.textContent !== text) t.textContent = text; if (t.lang !== lang) t.lang = lang; }
+  const text = n?.kind ? messages[n.kind][lang === 'ko' ? 0 : 1] : tr(n ? n.text : TEXT.busy); if (t) { if (t.textContent !== text) t.textContent = text; if (t.lang !== lang) t.lang = lang; }
   if (k) { k.hidden = !n?.go; if (n?.go) { const l = tr(n.label ?? RETRY); if (k.textContent !== l) k.textContent = l; k.lang = lang; k.onclick = () => { n.go?.(); }; } else k.onclick = null; }
+  const previous = b.querySelector<HTMLElement>('.boot-cat');
+  const kind = n?.kind ?? 'avatar';
+  if (!n || previous?.dataset.kind !== kind) {
+    previous?.remove();
+    if (n && t) {
+      const cat = document.createElement('span');
+      cat.className = 'boot-cat';
+      cat.dataset.kind = kind;
+      cat.innerHTML = illustration(kind);
+      if (/^\d+$/.test(kind)) {
+        const code = document.createElement('span');
+        code.className = 'error-code';
+        code.textContent = kind;
+        cat.append(code);
+      }
+      t.before(cat);
+    }
+  }
   let pb = b.querySelector<HTMLButtonElement>('#boot-p');
   if (n && !pb) {
     pb = document.createElement('button'); pb.type = 'button'; pb.id = 'boot-p';
@@ -80,8 +99,11 @@ export function bootDone(): void {
   paint();
 }
 export function bootBusy(): void { st.note = null; st.noOpen = false; window.__failed = 0; paint(); }
-export function bootFail(text: string, go?: () => void, label?: string): void {
-  st.note = { text, go, label }; paint();
+export function bootFail(text: string, go?: () => void, label?: string, status?: number): void {
+  const code = String(status) as ErrorKind;
+  const kind = text !== TEXT.load ? undefined : !navigator.onLine ? 'offline' :
+    Object.hasOwn(messages, code) ? code : 'avatar';
+  st.note = { text, go, label, kind }; paint();
   if (!autoPlain && (cameForProject() || text === TEXT.noGL) && !plainOn()) { autoPlain = true; void openPlain('port'); }
 }
 let autoPlain = false;

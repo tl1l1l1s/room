@@ -1,3 +1,5 @@
+import {cleanWorks} from '../src/data/work-schema.ts';
+import {writeErrors} from './errors.mjs';
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -17,7 +19,7 @@ function readWorks() {
   try {
     const list = JSON.parse(readFileSync(p, 'utf8'));
     if (!Array.isArray(list)) return [];
-    return list.map(w => ({
+    return cleanWorks(list).map(w => ({
       slug: /^[a-z0-9][a-z0-9-]{0,40}$/.test(String(w?.slug ?? '')) ? String(w.slug) : '',
       name: one(w?.en?.title || w?.title), nameKo: one(w?.title),
       tagline: one(w?.en?.tagline || w?.tagline), taglineKo: one(w?.tagline),
@@ -37,19 +39,16 @@ export function siteMeta(file = 'site.json') {
     const page = ({ baseTag, title, desc, at }) => {
       let h = html.replace(/<meta charset="utf-8">/i, m => m + '\n' + baseTag);
       h = h.replace(/<html([^>]*)>/, (m, a) => `<html${a} data-title="${title0}">`);
-      if (title) h = h.replace(/<title>[^<]*<\/title>/, `<title>${esc(title)} · ${title0}</title>`);
+      if (title) h = h.replace(/<title>[^<]*<\/title>/, `<title>${esc(title)}</title>`);
       if (desc) h = h.replace(/<meta name="description" content="[^"]*">/, `<meta name="description" content="${esc(desc)}">`).replace(/<meta property="og:description" content="[^"]*">/, `<meta property="og:description" content="${esc(desc)}">`);
-      if (title) h = h.replace(/<meta property="og:title" content="[^"]*">/, `<meta property="og:title" content="${esc(title)} · ${title0}">`);
+      if (title) h = h.replace(/<meta property="og:title" content="[^"]*">/, `<meta property="og:title" content="${esc(title)}">`);
       if (url && at) h = h.replace(/<link rel="canonical" href="[^"]*">/, `<link rel="canonical" href="${esc(url + at)}">`).replace(/<meta property="og:url" content="[^"]*">/, `<meta property="og:url" content="${esc(url + at)}">`);
       return h;
     };
     const write = (rel, text) => { const f = resolve(out, rel); mkdirSync(resolve(f, '..'), { recursive: true }); writeFileSync(f, text); };
     write('projects/index.html', page({ baseTag: '<base href="../">', title: 'Projects', at: 'projects/' }));
     for (const w of works) write('projects/' + w.slug + '/index.html', page({ baseTag: '<base href="../../">', title: w.nameKo && w.nameKo !== w.name ? w.nameKo + ' (' + w.name + ')' : w.name, desc: w.taglineKo && w.tagline && w.taglineKo !== w.tagline ? w.taglineKo + ' / ' + w.tagline : w.tagline || w.taglineKo, at: 'projects/' + w.slug + '/' }));
-    /* the page can be served at any depth, so a script sets the <base> */
-    const sitePath = url ? new URL(url).pathname : '';
-    const find = `<script>(function(){var p=location.pathname,i=p.search(/\\/projects(\\/|$)/),b=document.createElement('base');b.href=${JSON.stringify(sitePath)}||(i>=0?p.slice(0,i+1):'/');document.head.appendChild(b)})()</script>`;
-    write('404.html', page({ baseTag: find }));
+    writeErrors(write, url ? new URL(url).pathname : '/');
     console.log('[site] start pages: projects/, ' + works.length + ' projects, 404.html');
   }
   return {

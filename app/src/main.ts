@@ -1,12 +1,11 @@
 import { translate as tr } from './i18n/desktop';
-import { countRoom } from './core/stats';      // three보다 먼저: WebGL이 없어 방의 묶음이 멈춰도 방문은 센다
+import { countRoom } from './core/stats';
 import * as THREE from 'three';
-import { idleStandin } from './avatar/standin';
 import { beh } from './avatar/behave';
 import { avatar, loadFirstAvatar, poseVRM } from './avatar/vrm';
 import { $, FAIL, flashLoad, QS, reduce, setLoad } from './core/env';
 import { bootBusy, bootDone, bootFail, frameError, frameOk, halt, noteUp, TEXT } from './core/fail';
-import { within } from './core/net';
+import { HttpError, within } from './core/net';
 import { plainOn, screen } from './core/plain';
 import { current, onNav } from './core/route';
 import { makePacer } from './core/pace';
@@ -33,7 +32,7 @@ import { chair, chime as chimeG, cup, cupIn, gInner, guitar as guitarG, lamp as 
 import { prepWallDetails } from './room/wallDetails';
 import { SILL_TOP } from './room/winGeom';
 import { prepSeason, seasonCupTap, seasonWarm, stepSeason, stepSeasonFirst } from './room/season';
-import { fetchWeather, wantState, WX } from './room/seoul';
+import { startWeather, wantState, WX } from './room/seoul';
 import { EMIT, MIX, OWNM, room, SHOW } from './room/shared';
 import { click, clink, strum } from './room/sound';
 import { prepWallpaper } from './ui/wallpaper';
@@ -75,6 +74,7 @@ const uiReady = loadUI(3);
 
 /* 방을 장면에 넣다가 실패하면(RoomBuildError) 방이 겹치므로 같은 페이지에서 다시 하지 않는다. */
 let roomBroken = false, failTest = FAIL === 'room';
+let extrasReady = Promise.resolve();
 let building = false, primed = false;
 async function getRoom(): Promise<boolean> {
   for (let i = 0; i < 2 && !roomBroken; i++) {
@@ -96,7 +96,7 @@ async function getRoom(): Promise<boolean> {
         await rest();
         try { prepWallDetails(); } catch (e) { console.error(e); }
       } finally { building = false; }
-      void placeExtras();
+      extrasReady = placeExtras().catch(e => { console.warn(e); });
       return true;
     } catch (e) {
       console.error(e); window.__roomInfo = { error: true };
@@ -186,7 +186,7 @@ function draw(at: number): void {
     if (cupIced) shakeCup(u, w, beh.act==='drink');
     else if(beh.act!=='drink') { cupIn.rotation.z = Math.sin(u * 17) * 0.075 * w; cupIn.rotation.x = Math.sin(u * 13 + 1) * 0.04 * w; }
   }
-  if (avatar.vrm) { poseVRM(t, dt, now.want.night > 0.5, !!now.want.winter); avatar.vrm.update(dt); } else if (!reduce) idleStandin(t);
+  if (avatar.vrm) { poseVRM(t, dt, now.want.night > 0.5, !!now.want.winter); avatar.vrm.update(dt); }
   frame(t, dt);
   if (mac.mode === '3d') { syncMacObj(); cssR.render(cssScene, cssCam); }
   placeHint(revealed);
@@ -199,7 +199,7 @@ if (import.meta.env.MODE !== 'production')           // 배포 빌드에는 들�
   window.__dbg = { pick, OWNM, EMIT, hits, now, cupIn, cup, gInner, chimeG, lampG, laptopG, guitarG, mac, actions, chair, roomReady, cam, scene, scr, fx, MIX, SHOW, wantState, act, renderer, view, beh, amb, avatar, poseVRM, QS, blindHit, blindInfo, cupInfo, poseBlind, pullBlind, shakeCup, tick: (t: number, dt: number) => { applyState(dt, t); stepSeason(dt, t); stepBlind(dt); }, frame: (t: number, dt: number) => { applyState(dt, t); stepSeason(dt, t); stepBlind(dt); fallU.uT.value = t; fallU.uTs.value = t; renderFrame(t, dt); } };
 
 to3D(); setMacLive(false); showView('home', false);
-resize(); view.camPos.copy(view.homePos); applyState(0, 0); void fetchWeather(); setInterval(() => { void fetchWeather(); }, 15 * 60e3);
+resize(); view.camPos.copy(view.homePos); applyState(0, 0); startWeather();
 setLoad('');
 let wxKey = '';
 function pushWx(): void {
@@ -210,21 +210,22 @@ function pushWx(): void {
 setTimeout(pushWx, 1500); setInterval(pushWx, 5000);
 loop();
 
-let avatarReady = loadFirstAvatar().catch(() => undefined);
-/* 답 없이 멈춘 요청은 끝나지 않으므로 15초 뒤에는 방부터 보여 준다 */
-const waitOthers = (): Promise<unknown> => Promise.all([Promise.race([uiReady, sleep(15000)]), Promise.race([avatarReady, sleep(30000)])]);
-let others = waitOthers();
+const avatarReady = loadFirstAvatar().then(ok => {
+  if (!ok || !avatar.vrm) throw new Error('Avatar unavailable');
+});
 async function reveal(): Promise<void> {
   try {
-    await others;
-    try { await Promise.race([placeExtras(), sleep(6000)]); } catch { }
-    /* 아바타가 그 방문의 자세로 앉은 뒤에 준비해야 처음 보이는 모습 그대로 올라간다 */
     await firstStep();
-    try { await within(warm(15000), 16000); } catch (e) { console.warn(e); }
-  } catch (e) { console.error(e); }
+    await Promise.race([extrasReady, sleep(120)]);
+    try { await within(warm(12000), 13000); } catch (e) { console.warn(e); }
+  } catch (error) {
+    console.error(error);
+    bootFail(TEXT.load, () => location.reload());
+    return;
+  }
   primed = true;
   if (view.focused && !view.tween) { try { const [p, t] = focusPose(); view.camPos.copy(p); view.camTgt.copy(t); } catch (e) { console.error(e); } }
-  requestAnimationFrame(() => requestAnimationFrame(() => { bootDone(); avatar.shown = true; revealed = true; }));
+  requestAnimationFrame(() => requestAnimationFrame(() => { bootDone(); revealed = true; }));
   const f = FAIL;
   if (f === 'lost' || f === 'stop') setTimeout(() => { const x = renderer.getContext().getExtension('WEBGL_lose_context'); x?.loseContext(); if (f === 'lost') setTimeout(() => { x?.restoreContext(); }, 4000); }, 3000);
 }
@@ -232,14 +233,34 @@ let trying = false;
 function tryRoom(): void {
   if (trying) return; trying = true; failTest = false; bootBusy();
   refetchExtras();
-  avatarReady = avatarReady.then(() => (avatar.vrm ? undefined : loadFirstAvatar())).catch(() => undefined);
-  others = waitOthers();
-  void getRoom().then(ok => { trying = false; afterRoom(ok); });
+  void finishRoom(getRoom());
 }
 function roomFailed(): void {
   if (roomBroken) { bootFail(TEXT.load, () => { location.reload(); }); return; }
   bootFail(TEXT.load, tryRoom);
   addEventListener('online', () => { if (window.__roomInfo && (window.__roomInfo as { error?: boolean }).error) tryRoom(); }, { once: true });
 }
-function afterRoom(ok: boolean): void { if (ok) void reveal(); else roomFailed(); }
-void roomReady.then(afterRoom);
+const roomUnavailable = Symbol('room unavailable');
+async function finishRoom(room: Promise<boolean>): Promise<void> {
+  const ready = room.then(ok => {
+    if (!ok) throw roomUnavailable;
+  });
+  // 두 작업이 모두 끝나야 입장할 수 있지만 실패는 먼저 끝난 쪽에서 바로 알린다.
+  try {
+    await Promise.all([ready, avatarReady]);
+  } catch (error) {
+    if (error === roomUnavailable) roomFailed();
+    else {
+      const retry = () => location.reload();
+      bootFail(TEXT.load, retry, undefined, error instanceof HttpError ? error.status : undefined);
+      if (!navigator.onLine) window.addEventListener('online', () => {
+        if (document.querySelector('#boot.fail .boot-cat[data-kind="offline"]') && !plainOn()) retry();
+      }, { once: true });
+    }
+    return;
+  } finally {
+    trying = false;
+  }
+  void reveal();
+}
+void finishRoom(roomReady);

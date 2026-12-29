@@ -1,3 +1,4 @@
+@import './branding/errors.css';
 @import './styles/tokens.css';
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
@@ -59,8 +60,6 @@ body.full #boot{display:none}
 .snd:hover{background:rgba(28,24,34,.72)}.snd:focus-visible{outline:var(--focus-width) solid #fff;outline-offset:var(--focus-offset)}
 .snd .w1,.snd .w2{display:none}.snd[aria-pressed=true] .w1,.snd[aria-pressed=true] .w2{display:inline}.snd[aria-pressed=true] .x{display:none}
 .snd[aria-pressed=true]{background:rgba(233,150,110,.82)}
-.statnote{position:absolute;right:max(12px,env(safe-area-inset-right,0px));bottom:max(12px,env(safe-area-inset-bottom,0px));min-height:44px;display:flex;align-items:center;padding:0 4px;color:#fff;font-size:12px;font-weight:500;text-decoration:none;text-shadow:0 0 2px rgba(20,12,40,.9),0 1px 4px rgba(20,12,40,.8);pointer-events:auto}
-.statnote:hover{text-decoration:underline}.statnote:focus-visible{outline:var(--focus-width) solid #fff;outline-offset:var(--focus-offset)}.statnote[hidden]{display:none}
 #macw{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(calc(100vw - 32px),calc((100vh - 32px) * .8));height:min(calc((100vw - 32px) * 1.25),calc(100vh - 32px));display:grid;place-items:center;padding:12px;background:rgba(16,15,14,.5);z-index:10}
 /* z-index가 음수면 body보다 아래로 내려가 화면 속 단추를 누를 수 없다 */
 #css3d{z-index:0}
@@ -526,4 +525,21 @@ body.full #macw{left:0;top:0;transform:none;width:100vw;height:100vh;padding:0;b
 body.plain .mac.full .desk{display:block}
 body.plain .mac.full{animation:none}
 body.plain .kb,body.plain #hud{display:none}
-#boot .bt #boot-p{margin-top:-4px}
+#boot.fail{font-family:-apple-system,BlinkMacSystemFont,sans-serif;inset:0;width:100%;height:100%;transform:none;overflow:auto;background:#201e26;color:#faf6f2}
+#boot .boot-cat{display:none}
+#boot.fail .bt{gap:0;padding:32px 16px}
+#boot.fail .boot-cat{display:block}
+#boot.fail .boot-cat:has(.error-code){margin-bottom:0}
+#boot .error-code{margin-top:24px}
+#boot.fail p{font-weight:600;font-size:clamp(20px,3vw,24px);line-height:1.4;letter-spacing:-.035em;text-wrap:balance;word-break:keep-all}
+#boot.fail button{font-size:15px;font-weight:600;letter-spacing:-.02em}
+#boot.fail #boot-b{margin-top:30px;border:none;min-height:48px;min-width:176px;background:#b7baff;color:#201e32}
+#boot.fail #boot-b:hover{background:#caccff}
+#boot.fail #boot-p{margin-top:8px;color:#d6d2e1;border:none;font-weight:500}
+#boot.fail #boot-p:hover{color:#fff;text-decoration:underline;text-underline-offset:4px;background:transparent}
+@media(max-height:420px){
+  #boot.fail .bt{padding:12px}
+  #boot.fail .boot-cat{width:78px;margin-bottom:10px}
+  #boot.fail #boot-b{margin-top:14px}
+  #boot.fail #boot-p{margin-top:2px}
+}

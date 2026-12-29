@@ -139,6 +139,6 @@ export function shareUrl(slug: string): string | null {
 /* 시작 페이지는 제목이 이미 프로젝트 이름이라 원래 제목을 <html data-title>에서 읽는다 */
 const baseTitle = document.documentElement.dataset.title || document.title;
 export function setTitle(name?: string | null): void {
-  const t = name ? name + ' · ' + baseTitle : baseTitle;
+  const t = name || baseTitle;
   if (document.title !== t) document.title = t;
 }

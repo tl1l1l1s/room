@@ -1,3 +1,4 @@
+import { standaloneCat } from './tools/brand.mjs';
 import { inlinePreferences } from './tools/preferences.mjs';
 import {handle} from './tools/character-server.mjs';
 import { packedModels } from './tools/packed-models.mjs';
@@ -30,7 +31,18 @@ const preloadUi = () => ({
 // 어느 폴더에 올려도 같은 폴더의 파일을 찾도록 상대 경로를 쓴다
 export default defineConfig(({command}) => ({
   base: './',
-  plugins: [{name:'room-character', configureServer(s){s.middlewares.use(handle)}, configurePreviewServer(s){s.middlewares.use(handle)}},react(), publicConfig(), siteMeta(), preload(command === "build"), preloadUi(), worksMedia(), packedModels()],
+  plugins: [{
+    name: 'room-brand',
+    configureServer(server) {
+      server.middlewares.use('/room-cat.js', (_req, res) => {
+        res.setHeader('Content-Type', 'text/javascript');
+        res.end(standaloneCat());
+      });
+    },
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'room-cat.js', source: standaloneCat() });
+    }
+  }, {name:'room-character', configureServer(s){s.middlewares.use(handle)}, configurePreviewServer(s){s.middlewares.use(handle)}},react(), publicConfig(), siteMeta(), preload(command === "build"), preloadUi(), worksMedia(), packedModels()],
   /* WORKS_JSON=<works.json 경로>를 주면 카드 글을 페이지에 넣는다. 공개 빌드에는 주지 않는다 */
   define: { __WORKS__: worksDefine() },
   /* 자주 바뀌지 않는 three를 따로 묶어 다시 방문할 때 캐시를 쓰게 한다 */

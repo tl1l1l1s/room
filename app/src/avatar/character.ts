@@ -1,12 +1,12 @@
 import type { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { fetchBytes, modelBytes, timed } from '../core/net';
+import { HttpError, within, fetchBytes, modelBytes, timed } from '../core/net';
 
 export async function loadCharacter(loader: GLTFLoader) {
   const base = new URL('./character/', document.baseURI);
   const session = await timed(10000, signal => fetch(new URL('session', base), {
     method: 'POST', headers: { 'X-Room': '08' }, cache: 'no-store', signal
   }));
-  if (!session.ok) throw new Error('Character unavailable');
+  if (!session.ok) throw new HttpError(session.status);
   const read = async (part: string) => {
     const data = await fetchBytes(new URL(part, base).href);
     return modelBytes('character.pack', data);
@@ -22,7 +22,7 @@ export async function loadCharacter(loader: GLTFLoader) {
       urls.push(url);
       scene.buffers[i].uri = url;
     }
-    return await loader.parseAsync(JSON.stringify(scene), '');
+    return await within(loader.parseAsync(JSON.stringify(scene), ''), 30000);
   } finally {
     for (const url of urls) URL.revokeObjectURL(url);
   }

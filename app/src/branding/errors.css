@@ -1,0 +1,26 @@
+.boot-cat{display:block;width:clamp(136px,18vw,170px);margin:0 auto 24px}
+.boot-cat svg{display:block;width:100%}
+.error-code{display:block;font:600 13px/1.5 ui-monospace,monospace;letter-spacing:.13em;color:#b7baff;margin-bottom:8px}
+.boot-cat .tilt{transform:rotate(12deg);transform-origin:90px 135px}
+@media(prefers-reduced-motion:no-preference){
+  .boot-cat .tilt{animation:cat-tilt .85s ease-out}
+  .boot-cat .cover{animation:cat-cover .6s ease-out}
+  .boot-cat .search{animation:cat-search 2s ease-in-out}
+  .boot-cat .wait{animation:cat-rest .85s ease-in-out}
+  .boot-cat .surprise .eyes{transform-origin:90px 111px;animation:cat-blink .32s .3s 2}
+  .boot-cat .sleep{transform-origin:100px 160px;animation:cat-sleep 2.2s ease-in-out 2}
+  .boot-cat .tail{transform-origin:110px 150px;animation:cat-tail 1.6s ease-in-out 2}
+  .boot-cat .peek-in{animation:peek-in .62s cubic-bezier(.2,.75,.28,1) both}
+  .boot-cat .peek-tilt{transform-origin:154px 121px;animation:peek-tilt .56s .46s ease-in-out both}
+  .boot-cat .peek-eyes{transform-origin:133px 99px;animation:peek-blink .15s 1.15s ease-in-out}
+}
+@keyframes cat-tilt{from{transform:rotate(-6deg)}70%{transform:rotate(16deg)}}
+@keyframes cat-cover{from{transform:translateY(61px)}75%{transform:translateY(-4px)}}
+@keyframes cat-search{25%{transform:translateX(-10px)}70%{transform:translateX(9px)}}
+@keyframes cat-rest{from{transform:translateY(3px)}75%{transform:translateY(28px)}}
+@keyframes cat-blink{50%{transform:scaleY(.08)}}
+@keyframes cat-sleep{50%{transform:scaleY(.94)}}
+@keyframes cat-tail{50%{transform:rotate(-20deg)}}
+@keyframes peek-in{from{transform:translateX(95px)}75%{transform:translateX(-3px)}to{transform:none}}
+@keyframes peek-tilt{from{transform:rotate(16deg)}70%{transform:rotate(-4deg)}to{transform:none}}
+@keyframes peek-blink{50%{transform:scaleY(.1)}}

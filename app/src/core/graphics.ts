@@ -1,3 +1,4 @@
+import { cameForProject } from './plain';
 import { FAIL, QS } from './env';
 
 function context(antialias: boolean) {
@@ -24,7 +25,7 @@ function prepare() {
 }
 
 // Reuse the actual context so the capability check doesn't consume an extra GPU slot.
-const graphics = prepare();
+const graphics = cameForProject() ? null : prepare();
 export const canRender = graphics !== null;
 export function requireGraphics() {
   if (!graphics) throw new Error('3D entry requires WebGL2');

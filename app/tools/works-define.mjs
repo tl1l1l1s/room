@@ -1,14 +1,17 @@
 /* WORKS_JSON에 works.json 경로가 있으면 카드를 페이지에 넣고, 없으면 'null'을 준다 */
+import { cleanWorks, NAME } from '../src/data/work-schema.ts';
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
-const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\.(png|jpe?g|webp|gif)$/i;
+
 function read() {
   const file = (process.env.WORKS_JSON || '').trim();
   if (!file) return null;
   const cards = JSON.parse(readFileSync(file, 'utf8'));
   if (!Array.isArray(cards)) throw new Error('WORKS_JSON: ' + file + ' is not a list of cards');
-  return { file, cards };
+  const safe = cleanWorks(cards);
+  if (safe.length !== cards.length) throw new Error('Invalid project card');
+  return { file, cards: safe };
 }
 
 export function worksDefine() {

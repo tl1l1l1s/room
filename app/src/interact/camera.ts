@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { avatar, GONE } from '../avatar/vrm';
-import { STAND, standin } from '../avatar/standin';
 import { HEAD_AT } from '../core/constants';
 import { QS, reduce } from '../core/env';
 import { cam, cssR, FOV0, PX_CAP, renderer, scene, stage, view, type Tween } from '../core/stage';
@@ -65,15 +64,10 @@ export function updateCam(dt: number): void {
   cam.lookAt(view.camTgt);
   /* 화면으로 다가갈 때 아바타가 시야를 가리지 않게 숨긴다 */
   const hide = view.toMac || cam.position.distanceTo(HEAD_AT) < 1.25;
-  if (avatar.fresh) { avatar.fresh = false; if (!hide && !reduce) { gone = 1; late = true; } }
-  if (hide) late = false;
-  gone = reduce ? +hide : Math.min(1, Math.max(0, gone + (hide ? dt : -dt) / (late ? LATE_S : GONE_S)));
-  if (gone <= 0) late = false;
-  GONE.value = gone; STAND.value = late ? gone : 1;
-  standin.visible = avatar.vrm ? late : !hide; if (avatar.vrm) avatar.vrm.scene.visible = gone < 0.999;
+  gone = reduce ? +hide : Math.min(1, Math.max(0, gone + (hide ? dt : -dt) / GONE_S));
+  GONE.value = gone;
+  if (avatar.vrm) avatar.vrm.scene.visible = gone < 0.999;
 }
-const LATE_S = 0.7;
-let late = false;
 const GONE_S = 0.14;
 let gone = 0;
 export const COMPACT_BELOW = 520;

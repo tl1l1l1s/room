@@ -9,7 +9,6 @@ import { Toasts } from './Toasts';
 import { useUI } from './hooks';
 import { bridge, leaveApp, sendCmd, setUI, VIEW_TITLE, type AppName, type ViewName, type WxInfo } from './store';
 import { CONTACT_EMAIL } from '../data/site';
-import { noticeUrl, statsOn } from '../core/stats';
 import { copyText } from './clip';
 import { wallpaperURL } from './wallpaper';
 
@@ -164,8 +163,11 @@ interface Menu { id: string; label: string; items: Item[] }
 function menusFor(v: ViewName, open: AppName[], apps: typeof ICONS): Menu[] {
   const toRoom: Item = { label: tr('Back to Room'), run: () => bridge.closeMac() };
   const mail = 'mailto:' + CONTACT_EMAIL;
-  const contact: Menu = { id: 'contact', label: CONTACT_EMAIL ? tr('Contact') : tr('Privacy'), items: [...(CONTACT_EMAIL ? [{ label: CONTACT_EMAIL, run: () => {}, note: true }, { label: tr('New Message'), run: () => {}, href: mail }, { label: tr('Copy Address'), run: () => {}, copy: CONTACT_EMAIL }] : []),
-    ...(statsOn ? [...(CONTACT_EMAIL ? [null] : []), { label: tr('Visitor Statistics'), run: () => { window.open(noticeUrl, '_blank', 'noopener'); } }] : [])] };
+  const contact: Menu = { id: 'contact', label: tr('Contact'), items: [
+    { label: CONTACT_EMAIL, run: () => {}, note: true },
+    { label: tr('New Message'), run: () => {}, href: mail },
+    { label: tr('Copy Address'), run: () => {}, copy: CONTACT_EMAIL }
+  ] };
   const goApp = (a: typeof ICONS[number]): Item => ({ label: a.label + (open.includes(a.go) ? tr(' (open)') : ''), run: () => bridge.showView(a.go) });
   if (v === 'home') {
     const opened = apps.filter(a => open.includes(a.go));
@@ -173,7 +175,7 @@ function menusFor(v: ViewName, open: AppName[], apps: typeof ICONS): Menu[] {
       { id: 'app', label: tr(VIEW_TITLE.home), items: [toRoom] },
       { id: 'go', label: tr('Go'), items: apps.map(a => ({ label: a.label, run: () => bridge.showView(a.go) })) },
       { id: 'win', label: tr('Window'), items: opened.length ? opened.map(a => ({ label: a.label, run: () => bridge.showView(a.go) })) : [{ label: tr('No Open Windows'), run: () => {}, off: true }] },
-      ...(CONTACT_EMAIL || statsOn ? [contact] : [])
+      ...(CONTACT_EMAIL ? [contact] : [])
     ];
   }
   const cmd = (label: string, name: string): Item => ({ label, run: () => sendCmd(v, name) });
@@ -194,7 +196,7 @@ function menusFor(v: ViewName, open: AppName[], apps: typeof ICONS): Menu[] {
       { label: tr('Minimize'), run: () => leaveApp(v, 'min') },
       null, ...apps.filter(a => a.go !== v).map(goApp)
     ] },
-    ...(CONTACT_EMAIL || statsOn ? [contact] : [])
+    ...(CONTACT_EMAIL ? [contact] : [])
   ];
 }
 

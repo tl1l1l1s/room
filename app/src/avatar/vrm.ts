@@ -7,8 +7,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMSpringBoneCollider, VRMSpringBoneColliderShapeSphere, VRMUtils, type VRM, type VRMHumanBoneName } from '@pixiv/three-vrm';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { AV_ROT, FWD, HIP_LIFT, LFT, SEAT, UP } from '../core/constants';
-import { QS, flashLoad, reduce, setLoad } from '../core/env';
-import { fetchBytes } from '../core/net';
+import { QS, reduce, setLoad } from '../core/env';
+import { fetchBytes, within } from '../core/net';
 import { rest, restingDecoder } from '../core/rest';
 import { renderer, scene, view } from '../core/stage';
 import { loadCharacter } from './character';
@@ -19,7 +19,6 @@ import { neckline } from './collar';
 import { seatSkirt } from './skirt';
 import { drapeHair } from './deskhair';
 import { cue, fid, stepFidget } from './fidget';
-import { standin } from './standin';
 import { idbGet } from './store';
 import { readModel, sealed } from './guard';
 import { TUNE } from './tune';
@@ -39,8 +38,6 @@ export const POSE = { desk: [0.07, 0.07] as [number, number], lap: 0.09, chin: 0
     yaw: { left: 0.42, right: 0.32 } as Record<Side, number>, pitch: { left: 0.24, right: 0.27 } as Record<Side, number> } };
 export const avatar = {
   vrm: null as VRM | null, custom: false, cue, pose: POSE, tune: TUNE,
-  shown: false,
-  fresh: false,
 };
 let rig: Rig | null = null;
 const lookObj = new THREE.Object3D(); scene.add(lookObj);
@@ -419,7 +416,7 @@ export function poseVRM(t: number, dt: number, night = false, winter=false): voi
 export async function loadVRM(src: string | ArrayBuffer | null): Promise<boolean> {
   try {
     const gltf = src === null ? await loadCharacter(loader)
-      : await loader.parseAsync(typeof src === 'string' ? await fetchBytes(src) : src, '');
+      : await within(loader.parseAsync(typeof src === 'string' ? await fetchBytes(src) : src, ''), 30000);
     const v = gltf.userData.vrm as VRM | undefined;
     if (!v) throw new Error('not vrm');
     await rest(); VRMUtils.removeUnnecessaryVertices(gltf.scene);
@@ -431,35 +428,26 @@ export async function loadVRM(src: string | ArrayBuffer | null): Promise<boolean
     if (TUNE.hair) { tidyHair(v); fitSeatHair(v.scene); }
     await rest(); if (TUNE.skirt) seatSkirt(v); await rest(); if (TUNE.neck) neckline(v);
     await rest();
-    const late = !avatar.vrm && avatar.shown;
     if (avatar.vrm) { avatar.vrm.scene.removeFromParent(); VRMUtils.deepDispose(avatar.vrm.scene); }
     restBehave();
     avatar.vrm = v; scene.add(v.scene);
     setupVRM(v); avRoot.attach(v.scene); clipAtSeat(v.scene); fadeable(v.scene);
     if (TUNE.sit) padHair(v);
     poseVRM(0, 0); settle(v);
-    if (late) avatar.fresh = true; else standin.visible = false;
     setLoad('');
     return true;
   } catch (err) {
+    if (src === null) throw err;
     console.warn(err);
     if (avatar.vrm) setLoad('Could not load this file. Please check that it is a VRM file.');
     return false;
   }
 }
-let againOnline = false;
-export async function loadDefaultVRM(): Promise<boolean> {
-  if (await loadVRM(null)) return true;
-  standin.visible = true; flashLoad('Could not load the avatar, so a stand-in is shown.', 8000);
-  /* 연결 문제였을 수 있어 온라인이 되면 한 번 더 받는다 */
-  if (!againOnline) { againOnline = true; addEventListener('online', () => { if (!avatar.vrm) void loadDefaultVRM(); }, { once: true }); }
-  return false;
-}
 const mark = (custom: boolean): void => { write('room.avatar', custom ? 'custom' : null); };
 
-export async function loadFirstAvatar(): Promise<void> {
-  let f: ArrayBuffer | null = null; try { f = await readModel(await idbGet()); } catch {}
+export async function loadFirstAvatar(): Promise<boolean> {
+  let f: ArrayBuffer | null = null; try { f = await within(idbGet().then(readModel), 5000); } catch {}
   mark(!!f);
-  if (f) { avatar.custom = true; if (await loadVRM(f)) return; avatar.custom = false; }
-  await loadDefaultVRM();
+  if (f) { avatar.custom = true; if (await loadVRM(f)) return true; avatar.custom = false; }
+  return loadVRM(null);
 }

@@ -42,7 +42,7 @@ button{font:inherit;color:inherit;min-height:44px;padding:0 16px;border:1px soli
 <p>그림과 제목은 등록 즉시 공개하며 삭제할 때까지 보관합니다. 도배 방지를 위해 네트워크 주소를 비밀값과 함께 해시 처리합니다. 원본 IP는 방명록에 저장하지 않습니다. 일일 한도용 해시는 다음 날, 그림과 연결된 차단용 해시는 30일 경과 후 매일 한국 시각 오전 9시 12분에 정리합니다. 작성 제한을 적용하면 별도 차단 기록은 설정일부터 최대 30일간 사용하고 만료 후 다음 정리 때 삭제합니다. 같은 네트워크의 다른 방문자도 영향을 받을 수 있습니다.</p>
 <p>이 사이트는 Cloudflare의 서버로 운영합니다. Cloudflare는 요청을 전달하고 공격을 막는 과정에서 IP 주소 등 접속 정보를 처리합니다.</p>
 <h2>보관 기간</h2>
-<p>숫자는 <span data-keep>30</span>일 뒤 자동으로 지웁니다. 저장 서비스의 복구용 사본에는 그 뒤에도 잠시 남을 수 있습니다.</p>
+<p>숫자는 <span data-keep>30</span>일이 지난 뒤 첫 정리 때 지웁니다. 매일 한국 시각 오전 4시에 정리합니다. 저장 서비스의 복구용 사본에는 그 뒤에도 잠시 남을 수 있습니다.</p>
 <h2>볼 수 있는 사람</h2>
 <p>사이트 운영자만 봅니다. 외부 분석 서비스나 광고 서비스를 쓰지 않습니다.</p>
 <h2>거절하기</h2>
@@ -69,7 +69,7 @@ button{font:inherit;color:inherit;min-height:44px;padding:0 16px;border:1px soli
 <p>Drawings and titles are published immediately and retained until deleted. The guestbook stores salted network hashes, not raw IP addresses. A daily cleanup at 00:12 UTC removes previous days’ quota hashes, clears drawing identifiers after 30 days and removes expired restrictions. Separate restrictions apply for up to 30 days from enforcement and may affect others on the same network.</p>
 <p>This site runs on Cloudflare's servers. Cloudflare processes connection details such as IP addresses to deliver requests and stop attacks.</p>
 <h2>How long</h2>
-<p>Totals are deleted automatically after <span data-keep>30</span> days. Recovery copies kept by the storage service may hold them a little longer.</p>
+<p>We delete totals older than <span data-keep>30</span> days during daily cleanup at 19:00 UTC. Recovery copies kept by the storage service may hold them a little longer.</p>
 <h2>Who can see them</h2>
 <p>Only the site's owner. No outside analytics or advertising service is used.</p>
 <h2>Opting out</h2>

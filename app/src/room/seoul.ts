@@ -1,7 +1,7 @@
 import { QS } from '../core/env';
 import { timed } from '../core/net';
 import type { Slot } from './envcfg';
-import { SEOUL, seoulNow, sunTimes, slotWeights } from '../../public/room-cat.js';
+import { SEOUL, seoulNow, sunTimes, slotWeights } from '../core/seoul-clock.js';
 export { SEOUL, seoulNow, sunTimes, slotWeights };
 
 /* Weather data by Open-Meteo.com (CC BY 4.0).
@@ -106,6 +106,10 @@ export async function fetchWeather(): Promise<void> {
   } catch { WX.live = false; }
   if (!WX.live && !wxRetried && navigator.onLine !== false) { wxRetried = true; setTimeout(() => { void fetchWeather(); }, 20000); }
 }
-/* 가려진 탭에서는 15분 타이머가 늦어지므로 돌아왔을 때 바로 다시 받는다 */
-addEventListener('online', () => { if (!WX.live || Date.now() - wxTried > 5 * 60e3) void fetchWeather(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - wxTried > 15 * 60e3) void fetchWeather(); });
+export function startWeather(): void {
+  void fetchWeather();
+  setInterval(() => { void fetchWeather(); }, 15 * 60e3);
+  /* 가려진 탭에서는 15분 타이머가 늦어지므로 돌아왔을 때 바로 다시 받는다 */
+  addEventListener('online', () => { if (!WX.live || Date.now() - wxTried > 5 * 60e3) void fetchWeather(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - wxTried > 15 * 60e3) void fetchWeather(); });
+}

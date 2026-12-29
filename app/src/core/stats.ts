@@ -1,16 +1,14 @@
-import { read, subscribe, language } from './preferences';
+import { read } from './preferences';
 import {referral} from './referral';
 /* 유입 주소는 브라우저에서 분류하고 코드만 보낸다.
    중복은 이 탭의 sessionStorage로 가린다: 같은 탭에서 30분 안에 이어진 새로고침과 이동은 방문 하나이고, 방 진입과 프로젝트마다의 열람은 방문에서 한 번씩만 보낸다.
    three를 불러오지 않는다: WebGL이 없는 브라우저의 방문도 세기 위해서다. */
-import { translate as tr } from '../i18n/desktop';
 
 const KEY = 'room.visit.v1', OFF = 'room.stats.off', IDLE_MS = 30 * 60e3;
 const cfg = (window as unknown as { SITE_CONFIG?: { statsApi?: unknown } }).SITE_CONFIG;
 /** 같은 사이트의 /stats로만 보낸다 (site-worker, 또는 serve.mjs) */
 const api = cfg && cfg.statsApi === '/stats' ? '/stats' : '';
 export const statsOn = api !== '';
-export const noticeUrl = new URL('./privacy.html', document.baseURI).href;
 
 interface Visit { at: number; seen: string[] }
 /** 이 브라우저가 집계를 거절했는지: 안내 페이지의 단추, 또는 브라우저의 GPC, DNT 설정 */
@@ -58,15 +56,6 @@ export function countRoom(): void {
 export function countProject(slug: string): void { once('p:' + slug, { e: 'project', p: slug }); }
 
 if (statsOn) {
-  const el = document.getElementById('note');
-  const updateNote = () => {
-    if (!el) return;
-    el.hidden = false;
-    el.textContent = tr('Visitor statistics');
-    el.lang = language();
-  };
-  subscribe(updateNote);
-  updateNote();
   visit();
   document.addEventListener('visibilitychange', () => { roomAt = 0; visit(); });
   addEventListener('pageshow', e => { if (e.persisted) visit(); });
