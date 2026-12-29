@@ -1,0 +1,26 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "room",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  // 요청 기록과 추적을 끈다. 미리보기 주소도 같은 저장소에 닿으므로 끈다
+  "preview_urls": false,
+  "observability": { "enabled": false, "logs":{"enabled":false,"invocation_logs":false}, "traces":{"enabled":false} },
+  "assets": { "directory": "../app/dist", "binding": "ASSETS", "not_found_handling": "404-page", "run_worker_first": ["/character/*", "/stats/*"] },
+  // rig.bin, mesh.bin, maps.bin. 이 버킷의 공개 주소(r2.dev, 사용자 도메인)는 켜지 않는다
+  "r2_buckets": [ { "binding": "MODELS", "bucket_name": "room-character" } ],
+  "services": [{ "binding": "GUEST_ADMIN", "service": "room-guestbook", "entrypoint": "GuestAdmin" }],
+  "durable_objects": { "bindings": [ { "name": "GATE", "class_name": "RoomGate" } ] },
+  "migrations": [ { "tag": "v1", "new_sqlite_classes": ["RoomGate"] } ],
+  "d1_databases": [
+    { "binding": "DB", "database_name": "room-stats", "database_id": "REPLACE_WITH_D1_DATABASE_ID", "migrations_dir": "../stats/migrations" }
+  ],
+  "vars": {
+    "PAUSE": "0",
+    "PROJECTS": "sample-1,sample-2,sample-3,sample-4,sample-5",
+    "KEEP_DAYS": "30",
+    "HOUR_CAP": "150"
+  },
+  "secrets": { "required": ["ADMIN_TOKEN"] },
+  "triggers": { "crons": ["7 * * * *"] }
+}

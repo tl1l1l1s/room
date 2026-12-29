@@ -1,0 +1,2 @@
+# wrangler dev 전용. npm run local이 .dev.vars를 만든다. 커밋하지 않는다
+ADMIN_TOKEN=

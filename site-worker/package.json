@@ -1,0 +1,17 @@
+{
+  "name": "room-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc -p .",
+    "local": "bash local.sh",
+    "test": "node --test test/*.test.mjs",
+    "test:worker": "bash test/worker.sh",
+    "deploy": "node ../limits/preflight.mjs && node check-dist.mjs && wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4",
+    "typescript": "^5",
+    "wrangler": "^4.36.0"
+  }
+}
