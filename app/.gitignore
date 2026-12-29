@@ -1,0 +1,9 @@
+node_modules/
+dist/
+private-character/
+*.vrm*
+*.glb*
+.env*
+*.bin
+private-stats/
+*.sqlite*

@@ -1,6 +1,90 @@
-node_modules
-dist
-playwright-report
-test-results
-public/*.glb
-public/*.vrm
+# 의존성과 빌드 결과
+node_modules/
+dist/
+*.tsbuildinfo
+.vite/
+.wrangler/
+playwright-report/
+test-results/
+blob-report/
+
+# 비밀값
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+*.pem
+*.key
+
+# 3D 모델 (원본과 압축본)
+*.vrm
+*.glb
+*.gltf
+*.blend
+*.blend1
+*.fbx
+*.pack
+*.bin
+private-character/
+
+# 방문 통계 저장소
+private-stats/
+*.sqlite*
+
+# 포트폴리오 카드 글과 그림 (Worker와 R2에서 제공)
+works.json
+works-now.json
+app/public/work/
+media/
+
+# 로그, 백업, 임시 파일
+*.log
+*.bak
+*.orig
+*.patch
+*.zip
+*.tmp
+*~
+uploads/
+backup/
+old/
+
+# 편집기와 운영체제
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+__pycache__/
+
+*.vrm*
+*.glb*
+*.gltf*
+*.bin.*
+*.sqlite*
+*.db
+*.map
+*.tar*
+*.7z
+*.gz
+*.br
+*.mp4
+*.webm
+*.mov
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+*.avif
+works*.json
+private*/
+app/public/config.js
+app/site.json
+**/wrangler.jsonc
+
+# Synthetic guestbook test fixtures only
+!/guestbook-worker/test/fixtures/good.jpg
+!/guestbook-worker/test/fixtures/small.jpg
+!/guestbook-worker/test/fixtures/pic.png
