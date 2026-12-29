@@ -1,10 +1,18 @@
 /* 공개 엔드포인트: GET /drawings (?limit=, ?before=), GET /img/<id>.jpg, POST /drawings, GET /works, GET /works/img/<이름>.
    관리자 삭제는 별도 서비스 바인딩으로만 받는다. */
 
+import { authorize } from '../../limits/budget.ts';
+
+type PublicKind = 'post' | 'media' | 'list';
+function charge(env: Env, kind: PublicKind) {
+  return authorize(() => env.BUDGET.get(env.BUDGET.idFromName('guest')).take(kind));
+}
+
 export interface Env {
+  BUDGET: { idFromName(name:string): DurableObjectId; get(id: DurableObjectId): { take(kind:PublicKind):Promise<boolean> } };
   DB: D1Database;
   BUCKET: R2Bucket;
-  LIMITER?: RateLimit;               // 없으면 건너뛰고 D1의 하루 상한만 쓴다
+  LIMITER?: RateLimit;               // 운영 배포 전 두 바인딩 모두 검사한다
   READ_LIMITER?: RateLimit;
   ALLOWED_ORIGINS: string;           // 쉼표로 구분한 출처. 예: "https://<account>.github.io"
   TURNSTILE_HOSTNAMES: string;       // 쉼표로 구분한 호스트. 비우면 ALLOWED_ORIGINS의 호스트로 검사한다
@@ -162,6 +170,10 @@ async function listDrawings(req: Request, env: Env, url: URL, owner = false): Pr
   const before = url.searchParams.get('before');
   const cur = before === null ? null : CURSOR.exec(before);
   if (before !== null && !cur) return fail(req, env, 400, 'bad cursor');
+  if (!owner) {
+    const denied = await charge(env, 'list');
+    if (denied) return denied;
+  }
   type Row = { id: string; title: string; created_at: string; deleting?: number };
   const selection = owner
     ? 'SELECT id, title, created_at, deleting FROM drawings WHERE (approved=1 OR deleting=1)'
@@ -238,6 +250,8 @@ async function image(req: Request, env: Env, id: string): Promise<Response> {
 async function works(req: Request, env: Env): Promise<Response> {
   const origin = req.headers.get('Origin');
   if (!origin || !list(env.ALLOWED_ORIGINS).includes(origin)) return fail(req, env, 403, 'origin not allowed');
+  const denied = await charge(env, 'media');
+  if (denied) return denied;
   const obj = await env.BUCKET.get(WORKS_KEY);
   if (!obj) return fail(req, env, 404, 'not found');
   return new Response(obj.body, { status: 200, headers: { ...BASE_HEADERS, ...cors(req, env), 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'X-Robots-Tag': 'noindex, nofollow' } });
@@ -246,7 +260,10 @@ async function works(req: Request, env: Env): Promise<Response> {
 async function worksImage(req: Request, env: Env, name: string, ext: string): Promise<Response> {
   const origin = req.headers.get('Origin');
   if (!origin || !list(env.ALLOWED_ORIGINS).includes(origin)) return fail(req, env, 403, 'origin not allowed');
-  const obj = name.includes('..') ? null : await env.BUCKET.get(WORKS_IMG + name);
+  if (name.includes('..')) return fail(req,env,404,'not found');
+  const denied = await charge(env, 'media');
+  if (denied) return denied;
+  const obj = await env.BUCKET.get(WORKS_IMG + name);
   if (!obj) return fail(req, env, 404, 'not found');
   return new Response(obj.body, { status: 200, headers: { ...BASE_HEADERS, ...cors(req, env), 'Content-Type': IMG_TYPES[ext.toLowerCase()], 'Content-Length': String(obj.size), 'Cache-Control': 'public, max-age=3600', 'Cross-Origin-Resource-Policy': 'cross-origin', 'X-Robots-Tag': 'noindex, nofollow' } });
 }
@@ -274,6 +291,8 @@ async function post(req: Request, env: Env, ctx: ExecutionContext, url: URL): Pr
 
   const day = new Date().toISOString().slice(0,10);
   if (net==='unknown') return fail(req,env,503,'network unavailable');
+  const denied = await charge(env, 'post');
+  if (denied) return denied;
   const subject = await ipHash(net,env.IP_SALT + ':guest-moderation');
   const blocked = await env.DB.prepare("SELECT 1 FROM restrictions WHERE subject=?1 AND expires>unixepoch() UNION ALL SELECT 1 FROM guest_settings WHERE name='locked' AND value=1").bind(subject).first();
   if(blocked) return fail(req,env,423,'posting unavailable');
@@ -303,12 +322,19 @@ async function post(req: Request, env: Env, ctx: ExecutionContext, url: URL): Pr
     return fail(req,env,503,'storage unavailable');
   }
   try {
-    await env.DB.prepare('INSERT INTO drawings (id,title,approved,moderation_key) VALUES (?1,?2,?3,?4)').bind(id,title,approved,subject).run();
+    const result = await env.DB.prepare(`INSERT INTO drawings (id,title,approved,moderation_key)
+      SELECT ?1,?2,?3,?4 FROM upload_slots WHERE id=?1 AND created_at!='recovering'`)
+      .bind(id,title,approved,subject).run();
+    if (result?.meta?.changes === 0) throw new Error('upload reservation expired');
   } catch(e) {
     // Never remove a committed object if only the acknowledgement was lost.
     const pending=await env.DB.prepare('SELECT id FROM upload_slots WHERE id=?1').bind(id).first();
-    if(pending) await env.BUCKET.delete(key).then(release).catch(()=>undefined);
-    throw e;
+    if (pending) {
+      await env.BUCKET.delete(key).then(release).catch(()=>undefined);
+      throw e;
+    }
+    const saved = await env.DB.prepare('SELECT id FROM drawings WHERE id=?1 AND deleting=0').bind(id).first();
+    if (!saved) throw e;
   }
   return json(req, env, 201, { id, pending: approved === 0 });
 }
@@ -338,7 +364,11 @@ export default {
       const wi = WORKS_IMG_PATH.exec(path);
       if (wi) return req.method === 'GET' ? await worksImage(req, env, wi[1], wi[2]) : fail(req, env, 405, 'method not allowed');
       const m = /^\/img\/([^/]+)\.jpg$/.exec(path);
-      if (m && UUID.test(m[1])) return req.method === 'GET' ? await image(req, env, m[1]) : fail(req, env, 405, 'method not allowed');
+      if (m && UUID.test(m[1])) {
+        if (req.method !== 'GET') return fail(req, env, 405, 'method not allowed');
+        const denied = await charge(env, 'media');
+        return denied ?? await image(req, env, m[1]);
+      }
       return fail(req, env, 404, 'not found');
     } catch (e) {
       console.error('guestbook error', logText(e));
@@ -346,3 +376,22 @@ export default {
     }
   },
 } satisfies ExportedHandler<Env>;
+
+export async function recoverUploads(env: Env): Promise<void> {
+  // 등록 완료 트리거와 경쟁하지 않도록 오래된 예약만 원자적으로 인수한다.
+  const {results} = await env.DB.prepare(`SELECT id FROM upload_slots
+    WHERE created_at='recovering' OR created_at < datetime('now','-1 day')
+    ORDER BY created_at LIMIT 20`).all<{id:string}>();
+  for (const {id} of results) {
+    const claim = await env.DB.prepare(`UPDATE upload_slots SET created_at='recovering'
+      WHERE id=?1 AND (created_at='recovering' OR created_at < datetime('now','-1 day'))
+      AND NOT EXISTS(SELECT 1 FROM drawings WHERE id=?1) RETURNING id`).bind(id).first();
+    if (!claim) continue;
+    try {
+      await env.BUCKET.delete('d/' + id + '.jpg');
+      await env.DB.prepare("DELETE FROM upload_slots WHERE id=?1 AND created_at='recovering'").bind(id).run();
+    } catch {
+      console.error('upload cleanup deferred');
+    }
+  }
+}

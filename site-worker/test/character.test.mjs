@@ -8,7 +8,7 @@ import { Gate } from '../src/gate.ts';
 const SITE = 'https://room.test', T0 = Date.UTC(2026, 11, 28, 14);
 function setup(over = {}) {
   const gate = new Gate(), got = {}, clock = { now: T0 };
-  const doors = { start: async id => gate.start('ip', id, clock.now), take: async id => gate.take(id, clock.now), part: async n => { const b = new TextEncoder().encode('mock-' + n); return { body: b, size: b.length }; }, count: r => { const k = Object.entries(r)[0].join(':'); got[k] = (got[k] ?? 0) + 1; }, ...over };
+  const doors = { reserve: async () => null, start: async id => gate.start('ip', id, clock.now), take: async id => gate.take(id, clock.now), part: async n => { const b = new TextEncoder().encode('mock-' + n); return { body: b, size: b.length }; }, count: r => { const k = Object.entries(r)[0].join(':'); got[k] = (got[k] ?? 0) + 1; }, ...over };
   const call = (path, { method = 'GET', headers = {}, base = SITE } = {}) => { const h = { 'Sec-Fetch-Site': 'same-origin', ...headers }; for (const k in h) if (h[k] === null) delete h[k]; return character(new Request(base + path, { method, headers: h }), doors); };
   const session = (h = {}, base = SITE) => call('/character/session', { method: 'POST', headers: { Origin: base, 'X-Room': '08', ...h }, base });
   const open = async () => ({ Cookie: (await session()).headers.get('set-cookie').split(';')[0] });
@@ -52,4 +52,18 @@ test('지난 IP와 세션은 메모리에서도 지운다', () => {
 test('Node 서버와 같은 숫자를 쓴다', () => {
   const node = readFileSync(new URL('../../app/tools/character-server.mjs', import.meta.url), 'utf8');
   for (const x of ['now+45000,remaining:6', 'until:now+60000', '++r.count>24', 'Max-Age=45; HttpOnly; SameSite=Strict']) assert.ok(node.includes(x), x);
+});
+
+test('session and cookie validation precede daily budget and storage', async () => {
+  let charges=0, reads=0;
+  const s=setup({reserve:async()=>++charges>1?new Response(null,{status:429}):null,
+    part:async()=>{reads++;return null}});
+  await s.session({Origin:null});
+  await s.call('/character/mesh');
+  await s.call('/character/invalid');
+  assert.equal(charges,0);
+  const cookie=await s.open();
+  assert.equal((await s.call('/character/mesh',{headers:cookie})).status,429);
+  assert.equal(charges,2);
+  assert.equal(reads,0);
 });

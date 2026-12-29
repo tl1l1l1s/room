@@ -58,7 +58,7 @@ const room = (act, port) => part('방: ' + act, port, GL, async ({ origin, ok, u
   const load = await p.locator('#load').textContent(); ok('방과 아바타가 뜸 (대신 쓰는 아바타 안내 없음)', !/stand-in|Could not/.test(load), load); await shot(p, 'room-' + act);
   ok('모델 요청 넷이 모두 허용됨', models.slice().sort().join() === 'maps 200,mesh 200,rig 200,session 204', models.join());
   let n = await until(x => x.room); ok('방문 1, 방 진입 1, 세션 발급 1, 파일 3', n.visit === 1 && n.room === 1 && n['model_ok:session'] === 1 && n['model_ok:file'] === 3, JSON.stringify(n));
-  ok('안내 링크가 보임', await p.locator('#note').isVisible());
+  ok('방에서 안내 링크 제외', await p.locator('#note').count() === 0);
   if (act === 'idle') { await p.reload(); await covered(p); await p.waitForTimeout(3000); n = await until(x => x['model_ok:file'] === 6); ok('새로고침: 방문과 방은 그대로, 파일만 3 늘어남', n.visit === 1 && n.room === 1 && n['model_ok:file'] === 6, JSON.stringify(n)); }
   ok('페이지 오류 없음', errors.length === 0, errors.join(' | '));
 });
@@ -73,7 +73,11 @@ const count = () => part('방문과 프로젝트 (WebGL 없는 브라우저)', 5
   ok('주소창으로 모델을 열면 403', (await p.goto(origin + '/character/rig')).status() === 403);
   const q = await c.newPage(); await q.goto(origin + '/projects/'); await q.waitForSelector('#cards'); await q.waitForTimeout(300);
   n = await counts(); ok('새 탭은 새 방문, 직접 연 모델은 거절', n.visit === 2 && n['model_no:origin'] === 1, JSON.stringify(n));
-  await q.locator('.mb[data-menu=contact]').click(); ok('맥북 메뉴에도 안내가 있음', await q.locator('.mi', { hasText: 'Visitor Statistics' }).count() === 1);
+  const contact = q.locator('.mb[data-menu=contact]');
+  if (await contact.count()) {
+    await contact.click();
+    ok('연락처 메뉴에서 통계 안내 제외', await q.locator('.mi', { hasText: /Visitor Statistics|방문 통계 안내/ }).count() === 0);
+  }
   await q.evaluate(() => { const v = JSON.parse(sessionStorage.getItem('room.visit.v1')); v.at -= 31 * 60e3; sessionStorage.setItem('room.visit.v1', JSON.stringify(v)); }); await q.reload(); await q.waitForTimeout(500);
   n = await counts(); ok('30분 넘게 쉰 뒤에는 새 방문', n.visit === 3, JSON.stringify(n));
   await q.goto(origin + '/privacy.html'); await shot(q, 'notice', { fullPage: true }); const before = sent.length; await q.locator('[data-toggle=ko]').click(); ok('안내 페이지에서 빼기', /세지 않습니다/.test(await q.locator('[data-state=ko]').textContent()));

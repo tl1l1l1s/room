@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import worker, { ipKey, logText, safeJpeg } from '../src/index.ts';
+import worker, { recoverUploads, ipKey, logText, safeJpeg } from '../src/index.ts';
 
 const here = f => new URL(f, import.meta.url), good = new Uint8Array(readFileSync(here('./fixtures/good.jpg')));
 const ORIGIN = 'https://site.test', IP = '203.0.113.7';
@@ -16,8 +16,9 @@ const sized = (w, h) => { const b = good.slice(), i = Buffer.from(b).indexOf(Buf
 function setup(over = {}) {
   const db = new DatabaseSync(':memory:'); for(const f of ['0001_init','0002_privacy','0003_moderation']) db.exec(readFileSync(here('../migrations/'+f+'.sql'), 'utf8'));
   const files = new Map(), sent = [], logs = [];
-  const stmt = (sql, a = []) => ({ bind: (...x) => stmt(sql, x), first: async () => db.prepare(sql).get(...a) ?? null, all: async () => ({ results: db.prepare(sql).all(...a) }), run: async () => { db.prepare(sql).run(...a); } });
+  const stmt = (sql, a = []) => ({ bind: (...x) => stmt(sql, x), first: async () => db.prepare(sql).get(...a) ?? null, all: async () => ({ results: db.prepare(sql).all(...a) }), run: async () => ({meta:db.prepare(sql).run(...a)}) });
   const env = {
+    BUDGET: {idFromName: n=>n, get:()=>({take:async()=>true})},
     DB: { prepare: q => stmt(q) },
     BUCKET: { put: async (k, v) => { files.set(k, new Uint8Array(v)); }, get: async k => { const b = files.get(k); return b ? { body: new Blob([b]).stream(), size: b.length } : null; }, delete: async k => { files.delete(k); } },
     ALLOWED_ORIGINS: ORIGIN, TURNSTILE_HOSTNAMES: 'site.test', REQUIRE_APPROVAL: '1', DAILY_PER_IP: '100', DAILY_TOTAL: '100', TURNSTILE_SECRET: 'unit-secret', IP_SALT: 'unit-salt', ...over };
@@ -215,3 +216,55 @@ test('public URLs disappear, pending stays hidden and the ban outlives the daily
   t.mock.timers.tick(29*86400000-1000);assert.equal((await s.post()).status,423);
   t.mock.timers.tick(1000);assert.equal((await s.post()).status,201);
 });
+
+test('recover abandoned uploads without touching committed or recent drawings',async()=>{
+ const {env,db,files}=setup();
+ db.exec(`INSERT INTO drawings(id,title,approved) VALUES('00000000-0000-4000-8000-000000000001','saved',1);
+   INSERT INTO upload_slots(id,created_at) VALUES
+   ('orphan',datetime('now','-2 days')),('00000000-0000-4000-8000-000000000001',datetime('now','-2 days')),
+   ('recent',datetime('now')),('empty',datetime('now','-2 days'))`);
+ for(const id of ['00000000-0000-4000-8000-000000000001','orphan','recent']) files.set('d/'+id+'.jpg',good);
+ const remove=env.BUCKET.delete;
+ env.BUCKET.delete=async key=>{if(key==='d/orphan.jpg') throw Error('offline');await remove(key)};
+ await recoverUploads(env);
+ assert.ok(files.has('d/orphan.jpg'));
+ env.BUCKET.delete=remove;
+ await recoverUploads(env);
+ assert.deepEqual([...files.keys()].sort(),['d/00000000-0000-4000-8000-000000000001.jpg','d/recent.jpg']);
+ assert.equal(db.prepare('SELECT count(*) n FROM upload_slots').get().n,2);
+ db.close();
+});
+
+test('invalid requests do not consume quota and accounting outages stop storage access',async()=>{
+  const kinds=[];
+  const s=setup({BUDGET:{idFromName:n=>n,get:()=>({take:async k=>{kinds.push(k);throw Error('offline')}})}});
+  await s.call('/unknown');
+  await s.call('/works');
+  await s.call('/drawings?before=invalid');
+  await s.post(new Uint8Array([1,2]));
+  await s.post(good,{headers:{'X-Turnstile-Token':'invalid'}});
+  assert.deepEqual(kinds,[]);
+  assert.equal((await s.post()).status,503);
+  assert.equal((await s.call('/drawings')).status,503);
+  assert.deepEqual(kinds,['post','list']);
+  assert.equal(s.files.size,0);
+  assert.equal(s.count(),0);
+});
+for(const committed of [true,false]){
+  test(committed?'lost acknowledgement returns saved drawing':'expired upload reservation cannot report success',async()=>{
+    const s=setup({REQUIRE_APPROVAL:'0'}),prepare=s.env.DB.prepare;
+    s.env.DB.prepare=q=>q.startsWith('INSERT INTO drawings')?{bind:(...a)=>({run:async()=>{
+      if(!committed){
+        s.db.prepare("UPDATE upload_slots SET created_at='recovering' WHERE id=?").run(a[0]);
+        return prepare(q).bind(...a).run();
+      }
+      await prepare(q).bind(...a).run();
+      throw Error('lost acknowledgement');
+    }})}:prepare(q);
+    const r=await s.quiet(()=>s.post());
+    assert.equal(r.status,committed?201:500);
+    assert.equal(s.count(),Number(committed));
+    assert.equal(s.files.size,Number(committed));
+    if(committed)assert.equal((await s.call('/img/'+(await r.json()).id+'.jpg')).status,200);
+  });
+}

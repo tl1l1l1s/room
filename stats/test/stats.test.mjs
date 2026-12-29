@@ -171,3 +171,17 @@ test('only authenticated admin reads use the daily budget, exhausted budget skip
  assert.equal((await s.data()).status,429);
  assert.equal(calls,1); assert.equal(queries,0);
 });
+
+test('a busy moderation window still allows authenticated emergency locking',async()=>{
+  const paths=[];
+  const s=setup({MODERATION_LIMITER:memoryLimiter(1),guest:async req=>{
+    paths.push(new URL(req.url).pathname);
+    return new Response(null,{status:204});
+  }});
+  const headers={Origin:'https://stats.test',Authorization:'Bearer '+TOKEN};
+  const remove=()=>s.call('/admin/guest?id=00000000-0000-4000-8000-000000000001',{method:'DELETE',headers});
+  assert.equal((await remove()).status,204);
+  assert.equal((await remove()).status,429);
+  assert.equal((await s.call('/admin/guest?action=lock',{method:'POST',headers})).status,204);
+  assert.equal(paths.at(-1),'/settings');
+});

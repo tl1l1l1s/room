@@ -1,5 +1,6 @@
 /* 모의 데이터로 소유자 화면을 연다: npm run demo
    저장소는 메모리에만 있고, 끄면 사라진다. 비밀번호는 켤 때마다 새로 만든다. */
+import { standaloneCat } from '../../app/tools/brand.mjs';
 import { demoArt } from './demo-art.ts';
 import { moderate, type Env } from '../../guestbook-worker/src/index.ts';
 import { randomUUID } from 'node:crypto';
@@ -51,7 +52,7 @@ const env: StatsEnv = { guest: async req => {
 createServer((req, res) => {
   if (req.url === '/room-cat.js') {
     res.writeHead(200, {'Content-Type':'text/javascript; charset=utf-8'});
-    res.end(readFileSync(new URL('../../app/public/room-cat.js', import.meta.url)));
+    res.end(standaloneCat());
     return;
   }
   void handle(new Request('http://127.0.0.1:'+PORT + (req.url ?? '/'), { method: req.method, headers: { Origin:req.headers.origin==='http://localhost:'+PORT?'http://127.0.0.1:'+PORT:req.headers.origin??'', Authorization: req.headers.authorization ?? '' } }), env)

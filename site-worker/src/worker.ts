@@ -1,5 +1,5 @@
 /* 사이트 전체를 맡는 Worker. 페이지와 공개 파일은 정적 자산이 바로 내보내고, 여기는 /character/ 와 /stats/ 만 답한다. */
-import { reserve, authorize, type Kind } from '../../limits/budget.ts';
+import { initBudget, reserve, authorize, type Kind } from '../../limits/budget.ts';
 import { DurableObject } from 'cloudflare:workers';
 import { countModel, hourCap, keepDays, purge } from '../../stats/src/core.ts';
 import { handle, ipKey } from '../../stats/src/handler.ts';
@@ -19,9 +19,16 @@ export interface Env {
   ADMIN_TOKEN?: string;
 }
 
-/** 하나뿐인 문지기. 요청이 여러 곳으로 나뉘어도 횟수를 한곳에서 센다. ctx.storage는 쓰지 않는다 */
+/** 일일 총량만 SQLite에 저장하고 IP와 세션은 메모리에서 만료시킨다. */
 export class RoomGate extends DurableObject<Env> {
-  reserve(kind:Kind):boolean { return reserve(this.ctx.storage.sql,kind,Date.now()); }
+  private budget = initBudget(this.ctx.storage.sql);
+  reserve(kind:Kind):boolean {
+    const now = Date.now();
+    return reserve(this.budget, kind, now, () => {
+      // 예약 누락에 대비해 UTC 날짜별 첫 통계 요청에서도 보관 기간을 확인한다.
+      if (kind === 'hit') this.ctx.waitUntil(purge(this.env.DB, now, keepDays(this.env.KEEP_DAYS)));
+    });
+  }
   private gate = new Gate();
   private timer: ReturnType<typeof setInterval> | undefined;
   /* 타이머가 있는 동안에는 메모리가 비워지지 않는다. 10초만 쉬어도 세션이 사라지는 것을 막고, 남은 것이 없으면 멈춘다 */
@@ -41,15 +48,15 @@ export default {
     /* 위치는 처음 만들어질 때의 귀띔일 뿐이다. 방문이 많은 서울에 가깝게 둔다 */
     const gate = () => env.GATE.get(env.GATE.idFromName('room'), { locationHint: 'apac-ne' });
     const take = (kind:Kind) => authorize(()=>gate().reserve(kind));
-    if (at.startsWith('/character/')) {
-      const denied = await take('character');
-      if (denied) return denied;
-    }
     if (at.startsWith('/character/')) return character(req, {
+      reserve: () => take('character'),
       start: id => gate().start(ipKey(req), id),
       take: id => gate().take(id),
       part: async name => await env.MODELS.get(name + '.bin'),
-      count: r => { ctx.waitUntil(countModel(env.DB, Date.now(), r, hourCap(env.HOUR_CAP)).catch(() => console.error('stats write failed'))); },
+      count: r => { ctx.waitUntil((async () => {
+        if (!('ok' in r) && await take('rejected')) return;
+        await countModel(env.DB, Date.now(), r, hourCap(env.HOUR_CAP));
+      })().catch(() => console.error('stats write failed'))); },
     });
     if (at.startsWith('/stats/')) {
       const limit = (kind: string, max: number) => ({ limit: async ({ key }: { key: string }) => ({ success: await gate().allow(kind + key, max) && (kind !== 'h:' || await gate().reserve('hit')) }) });

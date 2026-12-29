@@ -5,6 +5,7 @@ import { SESSION_MS } from './gate.ts';
    POST /character/session            45초 쿠키
    GET  /character/rig, mesh, maps    세션마다 6번까지 */
 export interface Doors {
+  reserve(): Promise<Response | null>;
   start(id: string): Promise<boolean>;
   take(id: string): Promise<'ok' | 'no_session' | 'used_up'>;
   part(name: string): Promise<{ body: ReadableStream | Uint8Array<ArrayBuffer>; size: number } | null>;
@@ -24,6 +25,8 @@ export async function character(req: Request, d: Doors): Promise<Response> {
       if (req.method !== 'POST' || origin !== url.origin || h.get('X-Room') !== '08') return deny(origin !== url.origin ? 'origin' : 'other');
       const id = crypto.randomUUID();
       if (!(await d.start(id))) return deny('rate', 429);
+      const denied = await d.reserve();
+      if (denied) return denied;
       d.count({ ok: 'session' });
       return end(204, { 'Set-Cookie': `room08=${id}; Path=/character/; Max-Age=${SESSION_MS / 1000}; HttpOnly; SameSite=Strict${tls ? '; Secure' : ''}` });
     }
@@ -31,6 +34,8 @@ export async function character(req: Request, d: Doors): Promise<Response> {
     if (req.method !== 'GET' || !name) return deny('other');
     const id = COOKIE.exec(h.get('Cookie') ?? '')?.[1], got = id ? await d.take(id) : 'no_session';
     if (got !== 'ok') return deny(got);
+    const denied = await d.reserve();
+    if (denied) return denied;
     const file = await d.part(name);
     if (!file) { d.count({ err: true }); return end(503); }
     d.count({ ok: 'file' });

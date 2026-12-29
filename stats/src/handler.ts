@@ -81,7 +81,7 @@ async function hit(req: Request, env: StatsEnv, now: number, later: (p: Promise<
     const country=region && /^[A-Z]{2}$/.test(region) && region!=='XX' ? region : 'unknown';
     await countVisit(env.DB,now,cap,o.source as string,deviceType(req.headers.get('User-Agent')??''),country);
   }else await bump(env.DB, now, e as 'visit' | 'room' | 'project', project ? p as string : '', cap);
-  if (!env.scheduledCleanup && e === 'visit') later(purge(env.DB, now, keepDays(env.KEEP_DAYS)));     // 예약 삭제가 돌지 않아도 방문이 있으면 지워진다
+  if (!env.scheduledCleanup && e === 'visit') later(purge(env.DB, now, keepDays(env.KEEP_DAYS)));
   return reply(204, cors);
 }
 
@@ -92,8 +92,8 @@ async function sameSecret(a: string, b: string): Promise<boolean> {
   for (let i = 0; i < x.length; i++) d |= x[i] ^ y[i];
   return d === 0;
 }
-async function authenticate(req: Request, env: StatsEnv): Promise<Response | null> {
-  if (!(await passes(env.ADMIN_LIMITER, 'admin:' + ipKey(req)))) return json(429, { error: 'slow down' });
+async function authenticate(req: Request, env: StatsEnv, scope = 'admin:'): Promise<Response | null> {
+  if (!(await passes(env.ADMIN_LIMITER, scope + ipKey(req)))) return json(429, { error: 'slow down' });
   const got = /^Bearer (\S{1,256})$/.exec(req.headers.get('Authorization') ?? '')?.[1];
   if (!got || !(await sameSecret(got, env.ADMIN_TOKEN!))) return json(401, { error: 'unauthorized' }, { 'WWW-Authenticate': 'Bearer' });
   return null;
@@ -127,7 +127,8 @@ export async function handle(req: Request, env: StatsEnv, o: { base?: string; no
       if ((env.ADMIN_TOKEN ?? '').length < 32) return reply(503);
       const preview = req.method === 'GET' && url.searchParams.has('id');
       const limiter = preview ? env.PREVIEW_LIMITER : env.MODERATION_LIMITER;
-      const denied = await authenticate(req, {...env, ADMIN_LIMITER:limiter ?? env.ADMIN_LIMITER});
+      const settings = req.method === 'POST' && !url.searchParams.has('id') && ['lock','unlock'].includes(url.searchParams.get('action') ?? '');
+      const denied = await authenticate(req, {...env, ADMIN_LIMITER:limiter ?? env.ADMIN_LIMITER}, settings ? 'settings:' : 'admin:');
       if (denied) return denied;
       const id = url.searchParams.get('id');
       if (id !== null && !/^[0-9a-f-]{36}$/.test(id)) return reply(400);

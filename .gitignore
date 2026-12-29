@@ -88,3 +88,5 @@ app/site.json
 !/guestbook-worker/test/fixtures/good.jpg
 !/guestbook-worker/test/fixtures/small.jpg
 !/guestbook-worker/test/fixtures/pic.png
+*.[vV][rR][oO][iI][dD]
+*.[pP][sS][dD]

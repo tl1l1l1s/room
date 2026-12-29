@@ -22,5 +22,5 @@
     "HOUR_CAP": "150"
   },
   "secrets": { "required": ["ADMIN_TOKEN"] },
-  "triggers": { "crons": ["7 * * * *"] }
+  "triggers": { "crons": ["0 19 * * *"] }
 }
