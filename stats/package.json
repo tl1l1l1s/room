@@ -1,0 +1,9 @@
+{
+  "name": "room-stats",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "demo": "node node/demo.ts",
+    "test": "node --test test/*.test.mjs"
+  }
+}

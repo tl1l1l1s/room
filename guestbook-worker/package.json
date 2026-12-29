@@ -1,0 +1,17 @@
+{
+  "name": "room-guestbook",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "node ../limits/preflight.mjs && wrangler deploy",
+    "check": "tsc -p .",
+    "test": "bash test/run.sh",
+    "test:unit": "node --test test/unit.test.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4",
+    "typescript": "^5",
+    "wrangler": "^4.36.0"
+  }
+}

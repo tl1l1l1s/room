@@ -1,0 +1,20 @@
+// 시험 전용. 짧은 주기 제한을 배포 설정과 같은 1분 5번으로 둔다
+{
+  "name": "room-guestbook",
+  "main": "../src/entry.ts",
+  "compatibility_date": "2026-12-01",
+  "vars": {
+    "ALLOWED_ORIGINS": "http://site.test",
+    "TURNSTILE_HOSTNAMES": "site.test",
+    "REQUIRE_APPROVAL": "1",
+    "DAILY_PER_IP": "4",
+    "DAILY_TOTAL": "100",
+    "TURNSTILE_VERIFY_URL": "http://127.0.0.1:8799/siteverify"
+  },
+  "durable_objects": { "bindings": [{"name":"BUDGET","class_name":"GuestBudget"}] },
+  "migrations": [{"tag":"v1","new_sqlite_classes":["GuestBudget"]}],
+  "triggers": {"crons":["12 0 * * *"]},
+  "d1_databases": [ { "binding": "DB", "database_name": "room-guestbook", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "../migrations" } ],
+  "r2_buckets": [ { "binding": "BUCKET", "bucket_name": "room-guestbook" } ],
+  "ratelimits": [ { "name": "LIMITER", "namespace_id": "1001", "simple": { "limit": 5, "period": 60 } }, { "name": "READ_LIMITER", "namespace_id": "1002", "simple": { "limit": 20, "period": 60 } } ]
+}
