@@ -11,7 +11,7 @@ export const same = (a: Target, b: Target): boolean =>
 const framed = ((): boolean => { try { return window.top !== window.self; } catch { return true; } })();
 export const mode: 'path' | 'hash' = !framed && /^https?:$/.test(location.protocol) ? 'path' : 'hash';
 /** 시작 페이지에 <base>가 있으면 그 주소가 뿌리다 */
-const root: string = ((): string => { try { return new URL('.', document.baseURI).pathname; } catch { return '/'; } })();
+export const root: string = ((): string => { try { return new URL('.', document.baseURI).pathname; } catch { return '/'; } })();
 const cfg = (window as unknown as { SITE_CONFIG?: { siteUrl?: unknown } }).SITE_CONFIG;
 const rawSite = cfg && typeof cfg === 'object' && typeof cfg.siteUrl === 'string' ? cfg.siteUrl.trim() : '';
 const site: string = /^https:\/\/[A-Za-z0-9.-]+(\/[A-Za-z0-9._~/-]*)?$/.test(rawSite) ? rawSite.replace(/\/*$/, '/') : '';

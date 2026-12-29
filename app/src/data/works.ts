@@ -1,3 +1,4 @@
+import { root } from '../core/route';
 import { read, write } from '../core/preferences';
 /* Card text and pictures are not in this repository. They come from the Worker (GET <guestbookApi>/works),
    or from WORKS_JSON at build time. A picture is a bare file name (served by the Worker), ./work/<name>, or a whole https address. */
@@ -45,8 +46,9 @@ const src = (v: unknown): v is string => str(v) && v.length <= 400 && !v.include
 export interface Pic { url: string; cors: boolean }
 export function imgUrl(s: string | null | undefined): Pic | null {
   if (!src(s)) return null;
+  if (s.startsWith('./work/')) return { url: root + s.slice(2), cors: false };
   if (!NAME.test(s)) return { url: s, cors: false };
-  if (BAKED !== null) return { url: './work/' + s, cors: false };
+  if (BAKED !== null) return { url: root + 'work/' + s, cors: false };
   return API ? { url: API + '/works/img/' + s, cors: true } : null;
 }
 

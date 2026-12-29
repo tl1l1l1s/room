@@ -50,3 +50,21 @@ test('blocked storage still allows preference changes and disables analytics', a
   expect(hits).toEqual([]);
 });
 
+
+test('gallery images load from the site root after entering from the room', async ({ page }) => {
+  const failed: string[] = [];
+  page.on('response', r => {
+    if (new URL(r.url()).pathname.includes('/work/') && !r.ok()) failed.push(r.url());
+  });
+  await page.goto('/');
+  await page.locator('#hint').click({ timeout: 35000 });
+  await expect(page.locator('#port-finder')).toBeVisible();
+  if ((page.viewportSize()?.width ?? 0) < 940) {
+    await page.locator('.mrow[data-key]').first().click();
+    await page.locator('button[data-id=media]').click();
+  }
+  const images = page.locator('#port-finder img[src*="/work/"]');
+  await expect(images.first()).toBeAttached();
+  await images.evaluateAll(nodes => Promise.all(nodes.map(node => (node as HTMLImageElement).decode())));
+  expect(failed).toEqual([]);
+});
