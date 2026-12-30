@@ -11,7 +11,7 @@ export const page = (nonce: string, dataUrl: string, mock = false, guest = false
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>방문 통계</title>
+<title>Needs access</title>
 <style nonce="${nonce}">
 ${styles}</style>
 <script type="module" data-room-cat nonce="${nonce}" src="/room-cat.js"></script>
