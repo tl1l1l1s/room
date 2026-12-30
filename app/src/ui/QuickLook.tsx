@@ -142,7 +142,7 @@ export function QuickLook({ c, look, shots, items, lang, narrow, live, set, clos
           {!narrow && cur && <button type="button" className="rb" data-act="next" aria-label={t.nextShot} aria-disabled={at === n - 1} onClick={() => step(1)}>{ic(I.fwd)}</button>}
         </div>
         {narrow && cur && n > 1 && <div className="qls" role="listbox" aria-label={t.screens} aria-orientation="horizontal">
-          {shots.map((s, i) => <button key={s.url} type="button" role="option" aria-selected={i === at} className={i === at ? 'hit' : ''} onClick={() => set({ kind: 'shots', at: i })}>
+          {shots.map((s, i) => <button key={s.url} type="button" role="option" aria-selected={i === at} className={i === at ? 'hit' : ''} onClick={() => { if (i !== at) set({ kind: 'shots', at: i }); }}>
             <span className="slot t"><Img p={s} alt="" gone={() => gone(s.url)} /></span><span className="nm">{shotName(s, i, lang)}</span></button>)}
         </div>}
       </div>

@@ -1,12 +1,14 @@
 /* 주소 형태는 둘이다. path: <root>/projects/<slug>/, hash: #project-<slug>[--<item>].
    틀 안이나 file:에서는 경로를 바꿀 수 없어 hash를 쓴다. WebGL 없이도 쓰므로 three와 react를 불러오지 않는다. */
 
-export type Target = { kind: 'home' } | { kind: 'list' } | { kind: 'project'; slug: string; item?: string };
+type Desktop = { kind: 'home'; app?: 'home' | 'guest' | 'draw'; pic?: string; restored?: boolean };
+export type Target = Desktop | { kind: 'list' } | { kind: 'project'; slug: string; item?: string };
 export const HOME_T: Target = { kind: 'home' }, LIST_T: Target = { kind: 'list' };
 export const SLUG = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const ITEM = /^[a-z0-9]{1,12}$/;
 export const same = (a: Target, b: Target): boolean =>
-  a.kind === b.kind && (a.kind !== 'project' || (a.slug === (b as { slug: string }).slug && (a.item ?? '') === ((b as { item?: string }).item ?? '')));
+  a.kind === b.kind && (a.kind !== 'home' || (b.kind === 'home' && a.app === b.app && a.pic === b.pic)) &&
+  (a.kind !== 'project' || (a.slug === (b as { slug: string }).slug && (a.item ?? '') === ((b as { item?: string }).item ?? '')));
 
 const framed = ((): boolean => { try { return window.top !== window.self; } catch { return true; } })();
 export const mode: 'path' | 'hash' = !framed && /^https?:$/.test(location.protocol) ? 'path' : 'hash';
@@ -16,7 +18,7 @@ const cfg = (window as unknown as { SITE_CONFIG?: { siteUrl?: unknown } }).SITE_
 const rawSite = cfg && typeof cfg === 'object' && typeof cfg.siteUrl === 'string' ? cfg.siteUrl.trim() : '';
 const site: string = /^https:\/\/[A-Za-z0-9.-]+(\/[A-Za-z0-9._~/-]*)?$/.test(rawSite) ? rawSite.replace(/\/*$/, '/') : '';
 
-interface Mark { rk?: unknown; it?: unknown }
+interface Mark { rk?: unknown; it?: unknown; app?: unknown; pic?: unknown }
 const mark = (): Mark | null => { try { const s = history.state as unknown; return s && typeof s === 'object' ? s as Mark : null; } catch { return null; } };
 const rkOf = (m: Mark | null): number => (m && typeof m.rk === 'number' && m.rk >= 0 && m.rk < 500 ? m.rk : -1);
 
@@ -43,7 +45,7 @@ const hashNow = (): string => location.hash.slice(1).toLowerCase();
 /* 다른 코드가 나중에도 location.search를 읽으므로 ? 옵션을 보존한다 */
 const keepQ = location.search;
 const pathOf = (t: Target): string => root + (t.kind === 'home' ? '' : t.kind === 'list' ? 'projects/' : 'projects/' + encodeURIComponent(t.slug) + '/') + keepQ + (t.kind === 'home' && homeHash ? '#' + homeHash : '');
-const markOf = (i: number, t: Target): Mark => (t.kind === 'project' && t.item ? { rk: i, it: t.item } : { rk: i });
+const markOf = (i: number, t: Target): Mark => t.kind === 'home' && t.app ? { rk: i, app: t.app, pic: t.pic } : (t.kind === 'project' && t.item ? { rk: i, it: t.item } : { rk: i });
 const keyOf = (t: Target): string => (t.kind === 'home' ? 'h' : t.kind === 'list' ? 'l' : 'p:' + t.slug + (t.item ? ':' + t.item : ''));
 
 /* 주소만으로는 뒤로인지 앞으로인지 가릴 수 없어 칸 번호를 history.state에 적는다. 칸의 내용은 sessionStorage에 둔다 */
@@ -77,8 +79,11 @@ export const current = (): Target => cur;
 export const index = (): number => idx;
 
 let busy = false;                                          // 이 파일이 주소를 바꾸는 동안의 popstate, hashchange는 외부 이동이 아니다
-export function go(t: Target, replace = false): void {
-  if (same(t, cur) && !replace) return;
+export function visitApp(app: NonNullable<Desktop['app']> | 'port'): void {
+  if (app !== 'port' && !(cur.kind === 'home' && cur.app === app)) go({ kind: 'home', app });
+}
+export function go(t: Target, replace = false, repeat = false): void {
+  if (same(t, cur) && !replace && !repeat) return;
   cur = t;
   if (!replace) { idx++; trail.length = idx; hashAt.length = idx; }
   trail[idx] = keyOf(t);
@@ -108,7 +113,11 @@ export function forward(): void { if (canForward()) history.forward(); }
 
 function moved(): void {
   if (busy) return;
-  const at = rkOf(mark()), next = read();
+  const m = mark(), at = rkOf(m);
+  let next = read();
+  if (next.kind === 'home' && (m?.app === 'guest' || m?.app === 'draw' || m?.app === 'home')) {
+    next = { kind: 'home', app: m.app, restored: true, pic: typeof m.pic === 'string' ? m.pic : undefined };
+  }
   if (at >= 0) {
     if (at === idx && same(next, cur)) return;             // 같은 이동에 popstate와 hashchange가 둘 다 온다
     idx = at;

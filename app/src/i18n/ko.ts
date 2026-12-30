@@ -10,7 +10,7 @@ export const portfolio = { sidebar: '사이드바', favorites: '즐겨찾기', p
 
 export const desktop = {
   "Dismiss": "닫기",
-  "Getting the room ready": "방을 준비하고 있어요",
+  "Getting the room ready": "방을 로딩 중입니다",
   "Could not load the room.": "방을 불러오지 못했어요.",
   "This browser cannot show the 3D room.": "이 브라우저에서는 3D 방을 표시할 수 없습니다.",
   "The room stopped drawing.": "방 화면이 멈췄습니다.",
@@ -46,6 +46,7 @@ export const desktop = {
   "Tools": "도구",
   "Pen": "펜",
   "Eraser": "지우개",
+  "Fill": "채우기",
   "Reload": "새로고침",
   "Open Paint": "그림판 열기",
   "View": "보기",
@@ -78,6 +79,7 @@ export const desktop = {
   "Clear all": "모두 지우기",
   "Brush size": "브러시 크기",
   "Untitled": "제목 없음",
+  "Human check": "사람인지 확인",
   "Post to guestbook": "방명록에 올리기",
   "Posting...": "올리는 중...",
   "Posted drawings are public: every visitor can see them.": "올린 그림은 모든 방문자에게 공개됩니다.",

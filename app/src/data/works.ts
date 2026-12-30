@@ -20,7 +20,7 @@ export function imgUrl(s: string | null | undefined): Pic | null {
   if (!src(s)) return null;
   if (s.startsWith('./work/')) return { url: root + s.slice(2), cors: false };
   if (!NAME.test(s)) return { url: s, cors: false };
-  if (BAKED !== null) return { url: root + 'work/' + s, cors: false };
+  if (BAKED !== null && !/^upload-[0-9a-f-]{36}\.jpg$/.test(s)) return { url: root + 'work/' + s, cors: false };
   return API ? { url: API + '/works/img/' + s, cors: true } : null;
 }
 
@@ -29,13 +29,14 @@ let cached: Promise<Work[]> | null = null;
 const KEEP = 'room.works.v1';
 function kept(): Work[] { try { return cleanWorks(JSON.parse(read(KEEP) || 'null')); } catch { return []; } }
 export function loadWorks(): Promise<Work[]> {
-  if (BAKED !== null) return Promise.resolve(cleanWorks(BAKED));
+  if (!API && BAKED !== null) return Promise.resolve(cleanWorks(BAKED));
   if (!API) return Promise.reject(new Error('no works address'));
-  return cached || (cached = timed(15000, async signal => {
-    const r = await fetch(API + '/works', signal ? { signal } : undefined);
+  return cached || (cached = timed(BAKED !== null ? 3000 : 15000, async signal => {
+    const r = await fetch(API + (BAKED !== null ? '/works?edited=1' : '/works'), { signal, cache: 'no-cache' });
+    if (r.status === 204 && BAKED !== null) return cleanWorks(BAKED);
     if (!r.ok) throw new Error('works ' + r.status);
     const raw: unknown = await r.json(), list = cleanWorks(raw);
     if (list.length) { try { write(KEEP, JSON.stringify(list)); } catch { } }
     return list;
-  }).catch((e: unknown) => { cached = null; const old = kept(); if (old.length) return old; throw e; }));
+  }).catch((e: unknown) => { cached = null; if (BAKED !== null) return cleanWorks(BAKED); const old = kept(); if (old.length) return old; throw e; }));
 }

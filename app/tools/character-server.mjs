@@ -45,7 +45,8 @@ export function handle(req,res,next){
   if(path.startsWith('/character/')){
     res.setHeader('Cache-Control','private, no-store');
     res.setHeader('Cross-Origin-Resource-Policy','same-origin');
-    if(h['sec-fetch-site']!=='same-origin'||(h.origin && h.origin!==expected))return deny('origin');
+    const site=h['sec-fetch-site'];
+    if((site===undefined?h['x-room']!=='08':site!=='same-origin')||(h.origin!==undefined && h.origin!==expected))return deny('origin');
     if(path==='/character/session'){
       if(req.method!=='POST'||h.origin!==expected||h['x-room']!=='08')return deny(h.origin!==expected?'origin':'other');
       const ip=req.socket.remoteAddress;

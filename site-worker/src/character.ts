@@ -19,7 +19,9 @@ export async function character(req: Request, d: Doors): Promise<Response> {
   const end = (status: number, extra: Record<string, string> = {}): Response => new Response(null, { status, headers: { ...HEAD, ...extra } });
   const deny = (no: Extract<ModelResult, { no: unknown }>['no'], status = 403): Response => { d.count({ no }); return end(status); };
   if (!tls && !['localhost', '127.0.0.1'].includes(url.hostname)) return deny('origin');
-  if (h.get('Sec-Fetch-Site') !== 'same-origin' || (origin && origin !== url.origin)) return deny('origin');
+  // 일부 WebView는 Fetch Metadata가 없다. X-Room은 다른 출처에서 사전 요청 없이 보낼 수 없다.
+  const site = h.get('Sec-Fetch-Site');
+  if ((site === null ? h.get('X-Room') !== '08' : site !== 'same-origin') || (origin !== null && origin !== url.origin)) return deny('origin');
   try {
     if (url.pathname === '/character/session') {
       if (req.method !== 'POST' || origin !== url.origin || h.get('X-Room') !== '08') return deny(origin !== url.origin ? 'origin' : 'other');

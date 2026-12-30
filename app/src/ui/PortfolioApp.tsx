@@ -2,7 +2,7 @@ import { translate as tr, actionLabel } from '../i18n/desktop';
 import { useCallback, useEffectEvent, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as RKey, type ReactNode } from 'react';
 import { md, ytId } from '../data/markdown';
 import { loadWorks } from '../data/works';
-import { back as navBack, cameFrom, cameFromList, canBack, canForward, current, forward as navForward, go as navGo, HOME_T, index as navIndex, LIST_T, onNav, same, setTitle, type Target } from '../core/route';
+import { back as navBack, cameFrom, cameFromList, canBack, canForward, current, forward as navForward, go as navGo, index as navIndex, LIST_T, onNav, same, setTitle, type Target } from '../core/route';
 import { countProject } from '../core/stats';
 import { useCmd, useOnShow, useUI } from './hooks';
 import { leaveApp } from './store';
@@ -29,7 +29,7 @@ export function PortfolioApp() {
     setGot(g => (g === 'fail' ? 'wait' : g));
     loadWorks().then(w => { have.current = true; setGot(w.map(toCard)); }, () => setGot('fail'));
   };
-  useOnShow('port', read, { atStart: true });
+  useOnShow('port', read);
   const cards = Array.isArray(got) ? got : NONE;
   const wide = useWide(), steps = wide === 'steps', t = UI[lang], theme = useTheme();
   const active = useUI(s => s.view === 'port'), onScreen = useUI(s => s.view === 'port' && !s.leaving);
@@ -83,7 +83,7 @@ export function PortfolioApp() {
     else { setLoc(HOME); setMissing(true); if (current().kind === 'project') navGo(LIST_T, true); }
   }, [want, got, cards]);
   /* 기록의 칸마다 그때의 화면을 적어 두고, 뒤로나 앞으로 돌아오면 되살린다 */
-  const snaps = useRef(new Map<number, { tag: string; loc: Loc; top: number }>());
+  const snaps = useRef(new Map<number, { tag: string; loc: Loc; top: number; look: Look | null }>());
   const comeTop = useRef<{ at: number; top: number } | null>(null);
   const cardsRef = useRef(cards); cardsRef.current = cards;
   const stepsRef = useRef(steps); stepsRef.current = steps;
@@ -98,7 +98,7 @@ export function PortfolioApp() {
     if (snap && fits) {
       /* 넓은 화면에서 적어 둔 칸을 좁은 화면에서 되살려도 단계가 어긋나지 않게 주소를 따른다 */
       const item = to.kind === 'project' && stepsRef.current ? to.item ?? null : snap.loc.item;
-      setMissing(false); setWant(null); setTag(snap.tag); setLoc({ ...snap.loc, item, shot: item === snap.loc.item ? snap.loc.shot : null });
+      setMissing(false); setWant(null); setLook(snap.look); setTag(snap.tag); setLoc({ ...snap.loc, item, shot: item === snap.loc.item ? snap.loc.shot : null });
       comeTop.current = { at, top: snap.top };
     } else if (to.kind === 'project') { setMissing(false); wantItem.current = to.item ?? null; setWant(to.slug); }
     else setLoc(l => ({ view: 'gallery', proj: l.proj, item: null, shot: null }));
@@ -106,16 +106,20 @@ export function PortfolioApp() {
   const wasOn = useRef(false), title = cur ? textOf(cur, lang).title : null;
   const target = useCallback((): Target => (cur ? (subId ? { kind: 'project', slug: cur.slug, item: subId } : { kind: 'project', slug: cur.slug }) : LIST_T), [cur, subId]);
   useEffect(() => {
-    if (!onScreen) { if (wasOn.current) { wasOn.current = false; if (current().kind !== 'home') navGo(HOME_T); setTitle(null); } return; }
+    if (!onScreen) { if (wasOn.current) { wasOn.current = false; setTitle(null); } return; }
     wasOn.current = true;
     if (want !== null) return;
     const to = target();
     if (!same(to, current())) {
       const c = current();
       navGo(to, !steps && c.kind === 'project' && to.kind === 'project' && c.slug === to.slug);
+    } else {
+      const snap = snaps.current.get(navIndex());
+      if (snap && (snap.look !== look || snap.loc.item !== loc.item || snap.loc.shot !== loc.shot ||
+        snap.loc.proj !== loc.proj || snap.tag !== curTag)) navGo(to, false, true);
     }
     setTitle(title ?? UI[lang].projects);
-  }, [onScreen, loc.view, cur?.slug, subId, steps, want, title, lang, target]);
+  }, [onScreen, loc, curTag, steps, want, title, lang, target, look]);
   const slug = cur?.slug;
   useEffect(() => {
     if (!onScreen || !slug) return;
@@ -128,7 +132,7 @@ export function PortfolioApp() {
   useEffect(() => {
     if (!onScreen || want !== null || !same(target(), current())) return;
     const at = navIndex(), was = snaps.current.get(at), come = comeTop.current;
-    snaps.current.set(at, { tag: curTag, loc, top: come && come.at === at ? come.top : was && was.loc.view === loc.view && was.loc.proj === loc.proj && was.loc.item === loc.item ? was.top : 0 });
+    snaps.current.set(at, { tag: curTag, loc, look, top: come && come.at === at ? come.top : was && was.loc.view === loc.view && was.loc.proj === loc.proj && was.loc.item === loc.item ? was.top : 0 });
   });
   useCmd('port', name => { if (name === 'list') { setTag(''); setLook(null); go(HOME); } });
   const pane = useRef<HTMLDivElement>(null);

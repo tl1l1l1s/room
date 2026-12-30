@@ -14,7 +14,7 @@ export class GuestAdmin extends WorkerEntrypoint<Runtime> {
   async fetch(req: Request): Promise<Response> {
     if (this.env.PAUSE === '1') return new Response(null, {status:503});
     const path = new URL(req.url).pathname;
-    const kind = path === '/settings' ? 'settings' : req.method !== 'GET' ? 'remove' : path === '/status' ? 'status' : path === '/drawings' ? 'review' : 'preview';
+    const kind = path === '/drawings' && req.method === 'POST' ? 'post' : path === '/portfolio' ? (req.method === 'GET' ? 'preview' : 'portfolio') : path === '/settings' ? 'settings' : req.method !== 'GET' ? 'remove' : path === '/status' ? 'status' : path === '/drawings' ? 'review' : 'preview';
     const budget = this.env.BUDGET;
     const denied = await authorize(() => budget.get(budget.idFromName('guest')).take(kind));
     return denied ?? moderate(req, this.env);

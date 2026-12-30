@@ -40,13 +40,20 @@ function stmt(sql:string, a:[]=[]) {
  return {bind:(...args:[])=>stmt(sql,args),first:async()=>store.raw.prepare(sql).get(...a),
    all:async()=>({results:store.raw.prepare(sql).all(...a)}),run:async()=>store.raw.prepare(sql).run(...a)};
 }
+files.set('site/works.json',Buffer.from(JSON.stringify(projects.map((slug,sort)=>({slug,sort,title:'예제 '+(sort+1),category:'프로젝트',body_md:'소개'})))));
+let version='';
 const guestEnv={DB:{prepare:stmt},BUCKET:{
-  get:async(k:string)=>{const b=files.get(k);return b?{body:b,size:b.length}:null},
+  get:async(k:string)=>{const b=files.get(k);return b?{body:b,size:b.length,etag:version,json:async()=>JSON.parse(b.toString())}:null},
+  put:async(k:string,b:Uint8Array|string,opts:{onlyIf?:{etagMatches?:string}})=>{
+    if(opts.onlyIf && (opts.onlyIf.etagMatches??'')!==version)return null;
+    if(opts.onlyIf)version=randomUUID();
+    files.set(k,Buffer.from(b));return {etag:version};
+  },
   delete:async(k:string)=>files.delete(k)
 }} as unknown as Env;
 const env: StatsEnv = { guest: async req => {
   const response = await moderate(req, guestEnv);
-  if (response.headers.get('Content-Type') === 'image/jpeg') response.headers.set('Content-Type', 'image/svg+xml');
+  if (response.headers.get('Content-Type') === 'image/jpeg' && files.get('d'+new URL(req.url).pathname+'.jpg')?.toString('ascii',0,4) === '<svg') response.headers.set('Content-Type', 'image/svg+xml');
   return response;
 }, MODERATION_LIMITER:memoryLimiter(40), PREVIEW_LIMITER:memoryLimiter(120), DB: db, ALLOWED_ORIGINS: `http://localhost:${PORT}`, PROJECTS: projects.join(','), ADMIN_TOKEN: token, MOCK: true, ADMIN_LIMITER: memoryLimiter(10) };
 createServer((req, res) => {
@@ -55,6 +62,7 @@ createServer((req, res) => {
     res.end(standaloneCat());
     return;
   }
-  void handle(new Request('http://127.0.0.1:'+PORT + (req.url ?? '/'), { method: req.method, headers: { Origin:req.headers.origin==='http://localhost:'+PORT?'http://127.0.0.1:'+PORT:req.headers.origin??'', Authorization: req.headers.authorization ?? '' } }), env)
+  const init={ method:req.method,body:req.method==='POST'?req:undefined,duplex:'half',headers: { Origin:req.headers.origin==='http://localhost:'+PORT?'http://127.0.0.1:'+PORT:req.headers.origin??'', Authorization: req.headers.authorization ?? '' } };
+  void handle(new Request('http://127.0.0.1:'+PORT + (req.url ?? '/'),init as RequestInit), env)
     .then(async r => { res.writeHead(r.status, Object.fromEntries(r.headers)); res.end(Buffer.from(await r.arrayBuffer())); });
 }).listen(PORT, '127.0.0.1', () => console.log(`모의 데이터입니다. 실제 방문 기록이 아닙니다.\n주소: http://localhost:${PORT}/admin\n비밀번호: ${token}`));

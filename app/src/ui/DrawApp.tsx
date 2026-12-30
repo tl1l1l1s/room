@@ -1,9 +1,9 @@
 import { translate as tr } from '../i18n/desktop';
 import { useEffect, useRef, useState } from 'react';
-import { hasInk } from './ink';
+import { floodFill, hasInk } from './ink';
 import { addDrawing } from '../data/drawings';
-import { gbErr, gbOn, saveGuest } from '../data/guestbook';
-import { useCmd } from './hooks';
+import { gbErr, gbOn, prepareGuest, saveGuest } from '../data/guestbook';
+import { useCmd, useUI } from './hooks';
 import { bridge, getUI, setCloseGuard } from './store';
 import { hideToast, showToast } from './toast';
 
@@ -38,12 +38,16 @@ export function DrawApp() {
   /* sure: 종이에 무언가 남은 것이 확실한지. 확실하면 전체 픽셀을 읽지 않는다 */
   const pen = useRef({ color: colors[0], eraser: false, size: 8, drawing: false, last: null as P | null, undo: [] as Step[], sure: false });
   const [color, setColor] = useState(colors[0]);
-  const [eraser, setEraser] = useState(false);
+  const [tool, setTool] = useState<'pen' | 'eraser' | 'fill'>('pen');
+  const eraser = tool === 'eraser';
   const [size, setSize] = useState(8);
   const [undoN, setUndoN] = useState(0);
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
   const [ink, setInk] = useState(false);
+  const shown = useUI(s => s.view === 'draw');
+  useEffect(() => { if (ink) prepareGuest(); }, [ink]);
+  useEffect(() => { if (!shown) humanRef.current?.closest('dialog')?.close(); }, [shown]);
   const busyRef = useRef(false), alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   pen.current.color = color; pen.current.eraser = eraser; pen.current.size = size;
@@ -128,7 +132,7 @@ export function DrawApp() {
     hideToast('draw');
     if (gbOn) {
       busyRef.current = true; pen.current.drawing = false; setBusy(true);
-      saveGuest(c, t, humanRef.current!).then(r => posted(r.pending), (e: unknown) => failed(tr(gbErr(e))))
+      saveGuest(c, t, humanRef.current!).then(r => posted(r.pending), (e: unknown) => { if (!(e instanceof DOMException && e.name === 'AbortError')) failed(tr(gbErr(e))); })
         .finally(() => { busyRef.current = false; if (alive.current) setBusy(false); });
       return;
     }
@@ -151,17 +155,20 @@ export function DrawApp() {
   }, []);
   useCmd('draw', name => {
     if (name === 'undo') undo(); else if (name === 'clear') clear(); else if (name === 'save') save();
-    else if (name === 'pen') setEraser(false); else if (name === 'eraser') setEraser(true);
+    else if (name === 'pen' || name === 'eraser' || name === 'fill') setTool(name);
   });
 
   return (
     <div className="paint">
       <div className="prail" role="toolbar" aria-label={tr('Tools')}>
-        <button type="button" className="tool" id="pen" aria-label={tr('Pen')} title={tr('Pen')} aria-pressed={!eraser} onClick={() => setEraser(false)}>
+        <button type="button" className="tool" id="pen" aria-label={tr('Pen')} title={tr('Pen')} aria-pressed={tool === 'pen'} onClick={() => setTool('pen')}>
           <svg {...ic}><path d="M14 4l6 6L9 21H3v-6z" /><path d="M12 6l6 6" /></svg>
         </button>
-        <button type="button" className="tool" id="eraser" aria-label={tr('Eraser')} title={tr('Eraser')} aria-pressed={eraser} onClick={() => setEraser(v => !v)}>
+        <button type="button" className="tool" id="eraser" aria-label={tr('Eraser')} title={tr('Eraser')} aria-pressed={eraser} onClick={() => setTool(eraser ? 'pen' : 'eraser')}>
           <svg {...ic}><path d="M8.5 20L3 14.5a2 2 0 0 1 0-2.8l8.2-8.2a2 2 0 0 1 2.8 0l6.5 6.5a2 2 0 0 1 0 2.8L13.3 20z" /><path d="M7.5 8l8.5 8.5" /><path d="M8.5 20H21" /></svg>
+        </button>
+        <button type="button" className="tool" id="fill" aria-label={tr('Fill')} title={tr('Fill')} aria-pressed={tool === 'fill'} onClick={() => setTool('fill')}>
+          <svg {...ic}><path d="m3 12 9-9 8 8-9 9a2 2 0 0 1-3 0l-5-5a2 2 0 0 1 0-3ZM5 3l7 7M4 12h15" /><path d="M20 15q-4 6 0 6t0-6Z" fill="currentColor" /></svg>
         </button>
         <i className="sep" aria-hidden="true" />
         <button type="button" className="tool" id="undo" aria-label={tr('Undo')} title={tr('Undo')} disabled={!undoN || busy} onClick={undo}>
@@ -179,7 +186,22 @@ export function DrawApp() {
         </div>
         <div className="pstage">
         <canvas id="cv" ref={cvRef} width={800} height={600} aria-label={tr('Canvas')}
-          onPointerDown={e => { if (!e.isPrimary || busyRef.current) return; titleRef.current?.blur(); try { e.currentTarget.setPointerCapture(e.pointerId); } catch { } const s = pen.current, cv = e.currentTarget; s.drawing = true; remember(); const p = pt(e); s.last = p; stroke(p, { x: p.x + 0.01, y: p.y }); s.sure = !white() && s.size >= 2 && p.x >= 0 && p.x <= cv.width && p.y >= 0 && p.y <= cv.height; checkStroke(); }}
+          onPointerDown={e => {
+            if (!e.isPrimary || busyRef.current) return;
+            titleRef.current?.blur();
+            const s = pen.current, cv = e.currentTarget, p = pt(e);
+            if (tool === 'fill') {
+              const image = ctx().getImageData(0, 0, cv.width, cv.height);
+              if (!floodFill(image, p.x, p.y, color)) return;
+              remember(); ctx().putImageData(image, 0, 0);
+              s.sure = hasInk(image.data); setInk(s.sure);
+              return;
+            }
+            try { cv.setPointerCapture(e.pointerId); } catch { }
+            s.drawing = true; remember(); s.last = p; stroke(p, { x: p.x + 0.01, y: p.y });
+            s.sure = !white() && s.size >= 2 && p.x >= 0 && p.x <= cv.width && p.y >= 0 && p.y <= cv.height;
+            checkStroke();
+          }}
           onPointerMove={e => { const s = pen.current; if (!e.isPrimary || !s.drawing || !s.last) return; const p = pt(e); stroke(s.last, p); s.last = p; if (white()) s.sure = false; }}
           onPointerUp={() => { if (pen.current.drawing) { pen.current.drawing = false; checkStroke(); } }} onPointerCancel={() => { if (pen.current.drawing) { pen.current.drawing = false; checkStroke(); } }} />
         </div>
@@ -187,14 +209,18 @@ export function DrawApp() {
       <div className="pside">
         <div className="sw" id="sw" role="group" aria-label={tr('Colors')}>
           {colors.map((c, i) => <button key={c} type="button" style={{ backgroundColor: c }} aria-label={tr(names[i])} title={tr(names[i])} aria-pressed={!eraser ? c === color : false} data-c={c}
-            onClick={() => { setColor(c); setEraser(false); }} />)}
+            onClick={() => { setColor(c); if (eraser) setTool('pen'); }} />)}
         </div>
         <div className="psize">
           <span className="dot" aria-hidden="true"><i style={{ '--s': size * (eraser ? 2 : 1), background: eraser ? '#ffffff' : color } as React.CSSProperties} /></span>
           <input type="range" id="size" aria-label={tr('Brush size')} min={2} max={40} value={size} onChange={e => setSize(+e.currentTarget.value)} />
         </div>
         <p className="pnote" id="d-note">{gbOn ? tr('Posted drawings are public: every visitor can see them.') : tr('Drawings stay in this browser only.')}</p>
-        <div className="human" id="human" ref={humanRef} />
+        <dialog className="human" aria-label={tr('Human check')} onKeyDown={e => e.stopPropagation()}>
+          <strong>{tr('Human check')}</strong>
+          <div id="human" ref={humanRef} />
+          <button type="button" className="btn" onClick={e => e.currentTarget.closest('dialog')?.close()}>{tr('Cancel')}</button>
+        </dialog>
       </div>
     </div>
   );

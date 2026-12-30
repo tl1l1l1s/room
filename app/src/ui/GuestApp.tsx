@@ -1,6 +1,7 @@
 import { translate as tr, actionLabel } from '../i18n/desktop';
+import { current, go, onNav } from '../core/route';
 import { language } from '../core/preferences';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { getList, type LocalDrawing } from '../data/drawings';
 import { gbErr, gbOn, guestUrl, listGuest, type GuestItem } from '../data/guestbook';
 import { useCmd, useOnShow, useUI } from './hooks';
@@ -51,16 +52,24 @@ function Viewer({ pics, at, go, close }: { pics: Pic[]; at: number; go: (i: numb
   );
 }
 
+const setZoom = (pic?: string): void => go({ kind: 'home', app: 'guest', pic });
+
+function GuestViewer({ pics }: { pics: Pic[] }) {
+  const route = useSyncExternalStore(onNav, current);
+  const zoom = route.kind === 'home' && route.app === 'guest' ? route.pic : undefined;
+  const at = zoom ? pics.findIndex(p => p.id === zoom) : -1;
+  return at < 0 ? null : <Viewer pics={pics} at={at} go={i => setZoom(pics[i].id)} close={() => setZoom()} />;
+}
+
 export function GuestApp() {
-  const [local, setLocal] = useState<LocalDrawing[]>(() => (gbOn ? [] : getList()));
+  const [local, setLocal] = useState<LocalDrawing[]>([]);
   const [remote, setRemote] = useState<Remote>({ kind: 'note', text: 'Loading...' });
   const [gone, setGone] = useState<string[]>([]);
-  const [zoom, setZoom] = useState<string | null>(null);
   const [localN, setLocalN] = useState(PAGE);
   const seq = useRef(0), gal = useRef<HTMLDivElement>(null);
   const load = useCallback(() => {
     const body = gal.current?.closest('.wbody'); if (body) body.scrollTop = 0;
-    setZoom(null); setGone([]); setLocalN(PAGE);
+    setGone([]); setLocalN(PAGE);
     if (!gbOn) { setLocal(getList()); return; }
     const mine = ++seq.current;
     setRemote({ kind: 'note', text: 'Loading...' });
@@ -79,11 +88,14 @@ export function GuestApp() {
       () => { if (mine === seq.current) setRemote(r => (r.kind === 'list' ? { ...r, more: 'fail' } : r)); }
     ).finally(() => { moreBusy.current = false; });
   };
-  useOnShow('guest', load);
+  useOnShow('guest', () => {
+    const route = current();
+    if (route.kind === 'home' && route.restored && (gbOn ? remote.kind === 'list' : local.length)) return;
+    load();
+  });
   /* 열린 채로 두면 보이지 않는 층이 Tab, 화살표, Esc를 계속 가로챈다 */
   const shown = useUI(s => s.view === 'guest');
-  useEffect(() => { if (!shown) setZoom(null); }, [shown]);
-  useCmd('guest', name => { if (name === 'reload') load(); });
+  useCmd('guest', name => { if (name === 'reload') { setZoom(); load(); } });
 
   const all: Pic[] = gbOn
     ? remote.kind === 'list' ? remote.rows.map(r => ({ id: r.id, title: r.title, src: guestUrl(r), day: day(r.created_at) })) : []
@@ -93,7 +105,6 @@ export function GuestApp() {
   const moreState = gbOn && remote.kind === 'list' ? remote.more : undefined;
   /* 받은 쪽의 그림이 모두 깨졌어도 뒤에 더 있으면 More를 남긴다 */
   const note: { text: string; retry?: boolean } | null = gbOn && remote.kind === 'note' ? remote : !pics.length && !hasMore ? { text: 'No drawings yet.' } : null;
-  const at = zoom === null ? -1 : pics.findIndex(p => p.id === zoom);
   return (
     <>
       <div className="ghead">
@@ -109,10 +120,10 @@ export function GuestApp() {
             </div>
           : pics.map(p => (
             <figure key={p.id}>
-              <button type="button" className="gopen" aria-label={actionLabel('View', p.title)} onClick={() => setZoom(p.id)}>
+              <button type="button" className="gopen" aria-label={actionLabel('View', p.title) + ", " + p.day} onClick={() => setZoom(p.id)}>
                 <img src={p.src} alt={p.title} loading={gbOn ? 'lazy' : undefined} onError={() => setGone(g => (g.includes(p.id) ? g : [...g, p.id]))} />
+                <span><b>{p.title}</b><small>{p.day}</small></span>
               </button>
-              <figcaption>{p.title}<small>{p.day}</small></figcaption>
             </figure>
           ))}
         {!note && hasMore && (
@@ -122,7 +133,7 @@ export function GuestApp() {
           </div>
         )}
       </div>
-      {at >= 0 && <Viewer pics={pics} at={at} go={i => setZoom(pics[i].id)} close={() => setZoom(null)} />}
+      {shown && <GuestViewer pics={pics} />}
     </>
   );
 }

@@ -1,13 +1,14 @@
 /* WebGL이 없는 브라우저에서도 돌아야 하므로 three를 불러오지 않는다. */
 import { $ } from './env';
-import { current, onNav } from './route';
-import { bridge, flushUI, getUI, leaveApp, setUI, type ViewName } from '../ui/store';
+import { current, onNav, visitApp } from './route';
+import { bridge, flushUI, getUI, setUI, type ViewName } from '../ui/store';
 
 export const screen = { mounted: false };
 let on = false, busy: Promise<boolean> | null = null;
 export const plainOn = (): boolean => on;
 
 function show(name: ViewName): void {
+  visitApp(name);
   const s = getUI();
   let open = s.open;
   if (s.leaving && s.leaving.how === 'close' && s.leaving.app !== name) open = open.filter(a => a !== s.leaving!.app);
@@ -46,7 +47,7 @@ export function openPlain(name: ViewName = 'port'): Promise<boolean> {
 }
 onNav((t, external) => {
   if (!on || !external) return;
-  if (t.kind === 'home') { if (getUI().view === 'port') leaveApp('port', 'min'); }
-  else if (getUI().view !== 'port') show('port');
+  const name = t.kind === 'home' ? t.app ?? 'home' : 'port';
+  if (getUI().view !== name) show(name);
 });
 export const cameForProject = (): boolean => current().kind !== 'home';

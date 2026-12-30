@@ -1,3 +1,4 @@
+import { go, HOME_T, visitApp } from '../core/route';
 import { reduce } from '../core/preferences';
 import * as THREE from 'three';
 import { CSS3DObject } from 'three/addons/renderers/CSS3DRenderer.js';
@@ -223,7 +224,7 @@ export function setMacLive(on: boolean): void {
   document.body.classList.toggle('oncss', on && mac.mode === '3d');
 }
 export function openMac(name: ViewName, instant = false): void {
-  if (view.focused) { if (instant && view.tween) { const tw = view.tween; view.camPos.copy(tw.p1); view.camTgt.copy(tw.t1); view.tween = null; tw.onAt?.(); tw.done?.(); } showView(name); return; }
+  if (view.toMac) { if (instant && view.tween) { const tw = view.tween; view.camPos.copy(tw.p1); view.camTgt.copy(tw.t1); view.tween = null; tw.onAt?.(); tw.done?.(); } showView(name); return; }
   view.focused = true; view.toMac = true; lastFocus = document.activeElement;
   holdRoomUI('mac', true);
   clearHover();
@@ -239,6 +240,7 @@ export function openMac(name: ViewName, instant = false): void {
 export function closeMac(): void {
   if (!view.focused) return;
   setMacLive(false); curEl.hidden = true; view.toMac = false;
+  go(HOME_T);
   showView('home', false);
   flyTo(view.homePos, view.T0, () => { view.focused = false; }, 1.0, easeOut);
   holdRoomUI('mac', false);
@@ -250,6 +252,7 @@ export function closeMac(): void {
   lastFocus = null;
 }
 export function showView(name: ViewName, move = true): void {
+  if (view.toMac) visitApp(name);
   const s = getUI(), patch: Partial<UIState> = { view: name, shown: s.shown + 1, leaving: null, menu: null, ask: null };
   let open = s.open;
   if (s.leaving && s.leaving.how === 'close' && s.leaving.app !== name) open = open.filter(a => a !== s.leaving!.app);

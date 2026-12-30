@@ -8,6 +8,7 @@ ROOT="$(mktemp -d)"; fail=0; devs=(); names=(); ports=(); port=8801
 trap 'for d in "${devs[@]:-}"; do [ -n "$d" ] && kill -- "-$d" 2>/dev/null; done' EXIT
 prepare() {
   local W="$ROOT/$1" k; mkdir -p "$W/dist/projects/sample-1"; echo '<p>home</p>' > "$W/dist/index.html"; echo '<p>missing page</p>' > "$W/dist/404.html"; echo '<p>sample-1</p>' > "$W/dist/projects/sample-1/index.html"
+  mkdir -p "$W/dist/assets"; cp ../app/public/_headers "$W/dist/"; echo 'export {}' > "$W/dist/assets/main-12345678.js"
   sed -e "s#\"src/worker.ts\"#\"$PWD/src/worker.ts\"#; s#\"../app/dist\"#\"$W/dist\"#; s#\"../stats/migrations\"#\"$PWD/../stats/migrations\"#; s#REPLACE_WITH_D1_DATABASE_ID#00000000-0000-0000-0000-000000000000#" wrangler.example.jsonc > "$W/wrangler.jsonc"
   [ "$1" = closed ] || echo 'ADMIN_TOKEN=worker-test-token-0123456789abcdefgh' > "$W/.dev.vars"
   npx wrangler d1 migrations apply room-stats --local --persist-to "$W/state" -c "$W/wrangler.jsonc" > "$W/prepare.log" 2>&1 || return 1

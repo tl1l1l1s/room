@@ -183,7 +183,7 @@ function menusFor(v: ViewName, open: AppName[], apps: typeof ICONS): Menu[] {
     v === 'draw' ? [
       { id: 'file', label: tr('File'), items: [cmd(tr('New Canvas'), 'clear'), cmd(tr('Post to Guestbook'), 'save'), null, { label: tr('Open Guestbook'), run: () => bridge.showView('guest') }] },
       { id: 'edit', label: tr('Edit'), items: [cmd(tr('Undo'), 'undo')] },
-      { id: 'tool', label: tr('Tools'), items: [cmd(tr('Pen'), 'pen'), cmd(tr('Eraser'), 'eraser')] }
+      { id: 'tool', label: tr('Tools'), items: [cmd(tr('Pen'), 'pen'), cmd(tr('Eraser'), 'eraser'), cmd(tr('Fill'), 'fill')] }
     ] : v === 'guest' ? [
       { id: 'file', label: tr('File'), items: [cmd(tr('Reload'), 'reload'), null, { label: tr('Open Paint'), run: () => bridge.showView('draw') }] }
     ] : v === 'port' ? [

@@ -23,6 +23,8 @@ if (mode === 'time') {                                       // 진짜 시간: �
 }
 if (mode === 'rules') {
   ok('페이지와 프로젝트 주소 200', (await call('/')).body.includes('home') && (await call('/projects/sample-1/')).body.includes('sample-1'));
+  const asset = await call('/assets/main-12345678.js');
+  ok('정적 번들만 장기 캐시', asset.status === 200 && asset.headers['cache-control'] === 'public, max-age=31536000, immutable' && !(await call('/')).headers['cache-control']?.includes('immutable'));
   let r = await call('/projects/none/'); ok('없는 주소는 404와 404 페이지', r.status === 404 && r.body.includes('missing page'), r.status + ' ' + r.body);
   for (const p of ['/avatar.vrm', '/avatar.vrm.pack', '/rig.bin', '/private-character/rig.bin']) r = await call(p), ok(p + ' 404', r.status === 404, String(r.status));
   ok('세션 없이 403, 주소창에서 바로 403', (await call('/character/rig')).status === 403 && (await call('/character/rig', { headers: { 'Sec-Fetch-Site': 'none' } })).status === 403);

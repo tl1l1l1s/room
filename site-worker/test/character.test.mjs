@@ -67,3 +67,13 @@ test('session and cookie validation precede daily budget and storage', async () 
   assert.equal(charges,2);
   assert.equal(reads,0);
 });
+
+test('Fetch Metadata가 없는 WebView의 같은 출처 요청', async () => {
+  const s = setup(), headers = { 'Sec-Fetch-Site': null, 'X-Room': '08' };
+  const r = await s.session(headers);
+  assert.equal(r.status, 204);
+  const Cookie = r.headers.get('set-cookie').split(';')[0];
+  assert.equal((await s.call('/character/rig', { headers: { ...headers, Cookie } })).status, 200);
+  assert.equal((await s.session({ ...headers, Origin: null })).status, 403);
+  assert.equal((await s.call('/character/rig', { headers: { ...headers, Cookie, 'Sec-Fetch-Site': 'cross-site' } })).status, 403);
+});

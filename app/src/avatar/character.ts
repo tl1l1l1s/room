@@ -4,11 +4,11 @@ import { HttpError, within, fetchBytes, modelBytes, timed } from '../core/net';
 export async function loadCharacter(loader: GLTFLoader) {
   const base = new URL('./character/', document.baseURI);
   const session = await timed(10000, signal => fetch(new URL('session', base), {
-    method: 'POST', headers: { 'X-Room': '08' }, cache: 'no-store', signal
+    method: 'POST', referrerPolicy: 'same-origin', headers: { 'X-Room': '08' }, cache: 'no-store', signal
   }));
   if (!session.ok) throw new HttpError(session.status);
   const read = async (part: string) => {
-    const data = await fetchBytes(new URL(part, base).href);
+    const data = await fetchBytes(new Request(new URL(part, base), { mode: 'same-origin', headers: { 'X-Room': '08' } }));
     return modelBytes('character.pack', data);
   };
   const [rig, mesh, maps] = await Promise.all(['rig','mesh','maps'].map(read));

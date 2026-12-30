@@ -36,7 +36,7 @@ import { startWeather, wantState, WX } from './room/seoul';
 import { EMIT, MIX, OWNM, room, SHOW } from './room/shared';
 import { click, clink, strum } from './room/sound';
 import { prepWallpaper } from './ui/wallpaper';
-import { bridge, getUI, leaveApp, setUI, type WxInfo } from './ui/store';
+import { bridge, getUI, type ViewName, setUI, type WxInfo } from './ui/store';
 
 declare global { interface Window { __room?: boolean; __roomInfo?: unknown; __dbg?: unknown } }
 window.__room = true;
@@ -109,7 +109,7 @@ fetchExtras();
 const roomReady = getRoom();
 
 let wobble = 0, cupWob = 0, cupAt = 0, cupIced = false;
-function openLaptop(name: 'home' | 'port', instant = false): void {
+function openLaptop(name: ViewName, instant = false): void {
   hintDone();
   /* 받는 요청이 답 없이 멈춰 있을 수 있어 8초 뒤에는 알린다 */
   void Promise.race([uiReady.then(ok => ok || loadUI(1)), sleep(8000).then(() => false)]).then(ok => { if (plainOn()) return; if (ok) openMac(name, instant); else flashLoad(tr('Could not open the MacBook. Please reload.')); });
@@ -118,8 +118,10 @@ actions.laptop = () => { openLaptop('home'); };
 onHint(() => { openLaptop('port'); });
 onNav((t, external) => {
   if (!external || plainOn()) return;
-  if (t.kind === 'home') { if (getUI().view === 'port') leaveApp('port', 'min'); }
-  else if (getUI().view !== 'port' || !view.focused) openLaptop('port', true);
+  if (t.kind === 'home' && !t.app) { closeMac(); return; }
+  const name = t.kind === 'home' ? t.app! : 'port';
+  if (!view.focused || !view.toMac) openLaptop(name, true);
+  else if (getUI().view !== name) showView(name);
 });
 if (current().kind !== 'home') openLaptop('port', true);
 actions.lamp = () => { click(); setLamp(!now.lampOn); };

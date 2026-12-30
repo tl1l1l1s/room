@@ -144,11 +144,39 @@ import { moderate } from '../src/index.ts';
 import { handle } from '../../stats/src/handler.ts';
 function managed() {
   const s=setup({REQUIRE_APPROVAL:'0'}), secret=crypto.randomUUID();
-  const admin=async(q='',method='GET',key=secret,origin=ORIGIN)=>handle(new Request(ORIGIN+'/admin/guest'+q,{
-    method, headers:{Authorization:'Bearer '+key,Origin:origin}
+  const admin=async(q='',method='GET',key=secret,origin=ORIGIN,body)=>handle(new Request(ORIGIN+'/admin/guest'+q,{
+    method, body, headers:{Authorization:'Bearer '+key,Origin:origin}
   }),{ADMIN_TOKEN:secret,guest:req=>{assert.equal(req.headers.has('Authorization'),false);return moderate(req,s.env)}});
   return {...s,admin};
 }
+test('관리자 이미지 추가는 공개 저장하고 제목 수정은 공개 상태와 원본을 유지한다',async()=>{
+  const s=managed(),upload='?action=upload&title=새%20그림';
+  s.env.REQUIRE_APPROVAL='1';
+  const add=(body=good,key,origin)=>s.admin(upload,'POST',key,origin,body);
+  assert.equal((await add(good,'wrong')).status,401);
+  assert.equal((await add(good,undefined,'https://other.test')).status,403);
+  assert.equal((await add(sized(50,50))).status,400);
+  assert.equal((await add(new Uint8Array(600001))).status,413);
+  assert.equal(s.count(),0);
+  const r=await add();
+  assert.equal(r.status,201);
+  const {id}=await r.json(),q='?id='+id,rename=q+'&action=rename&title=';
+  const first=(await (await s.call('/drawings')).json()).items[0];
+  assert.equal(first.title,'새 그림');
+  assert.equal((await (await s.admin()).json()).items[0].noBlock,true);
+  assert.equal((await s.admin(q+'&action=hide','POST')).status,204);
+  for(const title of ['%20','a'.repeat(41)])assert.equal((await s.admin(rename+title,'POST')).status,400);
+  assert.equal((await s.admin(rename+'수정','POST','wrong')).status,401);
+  assert.equal((await s.admin(rename+'수정','POST')).status,200);
+  assert.equal((await (await s.call('/drawings')).json()).items.length,0);
+  await s.admin(q+'&action=publish','POST');
+  assert.deepEqual((await (await s.call('/drawings')).json()).items,[{...first,title:'수정'}]);
+  assert.equal(s.files.size,1);
+  s.env.MAX_STORED='1';
+  assert.equal((await add()).status,429);
+  await s.admin('?action=lock','POST');
+  assert.equal((await add()).status,423);
+});
 test('only an authenticated, same-origin owner can remove an image',async()=>{
   const s=managed(),{id,pending}=await (await s.post()).json(),q='?id='+id;
   assert.equal(pending,false);
@@ -268,3 +296,63 @@ for(const committed of [true,false]){
     if(committed)assert.equal((await s.call('/img/'+(await r.json()).id+'.jpg')).status,200);
   });
 }
+
+test('게시 제한과 일일 합계를 한 번에 조회한다', async () => {
+  const s = setup(), prepare = s.env.DB.prepare;
+  let reads = 0;
+  s.env.DB.prepare = q => { if (q.startsWith('SELECT')) reads++; return prepare(q); };
+  assert.equal((await s.post()).status, 201);
+  assert.equal(reads, 1);
+});
+
+test('승인 대기 그림은 관리자만 열고 공개하거나 숨길 수 있다',async()=>{
+  const s=managed();
+  s.env.REQUIRE_APPROVAL='1';
+  const {id}=await (await s.post()).json(), q='?id='+id;
+  assert.equal((await (await s.admin()).json()).items[0].pending,true);
+  assert.equal((await s.admin(q)).status,200);
+  assert.equal((await s.call('/img/'+id+'.jpg')).status,404);
+  for(const [action,status] of [['publish',200],['hide',404]]){
+    assert.equal((await s.admin(q+'&action='+action,'POST','invalid')).status,401);
+    assert.equal((await s.admin(q+'&action='+action,'POST')).status,204);
+    assert.equal((await s.call('/img/'+id+'.jpg')).status,status);
+  }
+  assert.equal((await s.admin(q,'DELETE')).status,204);
+  assert.equal((await s.admin(q+'&action=publish','POST')).status,404);
+});
+
+test('관리자 저장과 사진 업로드는 공개 읽기와 분리하고 이전 버전으로 덮어쓰지 않는다',async()=>{
+  const s=setup(),key=crypto.randomUUID(),path='/stats/admin/portfolio';
+  let version='';
+  const bucket=s.env.BUCKET, get=bucket.get;
+  bucket.get=async name=>{
+    const file=await get(name);
+    return file && {...file,etag:version,json:async()=>JSON.parse(s.files.get(name))};
+  };
+  bucket.put=async(name,body,{onlyIf})=>{
+    if(onlyIf && (onlyIf.etagMatches??'')!==version)return null;
+    if(onlyIf)version=crypto.randomUUID();
+    s.files.set(name,Buffer.from(body));return {etag:version};
+  };
+  const admin=(body,q='',origin=ORIGIN,token=key)=>handle(new Request(ORIGIN+path+q,{
+    method:body?'POST':'GET',body,headers:{Origin:origin,Authorization:'Bearer '+token}
+  }),{ADMIN_TOKEN:key,PROJECTS:'sample',guest:req=>moderate(req,s.env)},{base:'/stats'});
+  const read=()=>s.call('/works?edited=1',{headers:{Origin:ORIGIN}});
+  assert.equal((await read()).status,204);
+  assert.equal((await admin(undefined,'',ORIGIN,'wrong')).status,401);
+  assert.equal((await admin(good,'?image=1','https://other.test')).status,403);
+  assert.equal((await admin('invalid','?image=1')).status,400);
+  const pic=await (await admin(good,'?image=1')).json();
+  assert.equal((await admin(undefined,'?image='+pic.src)).status,200);
+  const items=[{sort:1,slug:'sample',title:'예제',category:'작업',body_md:'소개',images:[pic]}];
+  const first=JSON.stringify({version:'',items});
+  assert.equal((await admin(first.replace('sample','new-project'))).status,400);
+  assert.equal((await admin(first)).status,200);
+  assert.equal((await admin(first)).status,409);
+  assert.deepEqual(await (await read()).json(),items);
+  const second=await (await admin()).json();
+  second.items[0].title='수정';
+  assert.equal((await admin(JSON.stringify(second))).status,200);
+  assert.equal((await (await read()).json())[0].title,'수정');
+  assert.equal((await admin(JSON.stringify(second))).status,409);
+});

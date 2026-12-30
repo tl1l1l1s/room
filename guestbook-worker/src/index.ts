@@ -1,6 +1,7 @@
 /* 공개 엔드포인트: GET /drawings (?limit=, ?before=), GET /img/<id>.jpg, POST /drawings, GET /works, GET /works/img/<이름>.
    관리자 삭제는 별도 서비스 바인딩으로만 받는다. */
 
+import { cleanWorks } from '../../app/src/data/work-schema.ts';
 import { authorize } from '../../limits/budget.ts';
 
 type PublicKind = 'post' | 'media' | 'list';
@@ -31,6 +32,7 @@ const TITLE_MAX = 40;
 const LIST_MAX = 60;
 const SITEVERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 const WORKS_KEY = 'site/works.json';  // /img는 d/ 아래만 읽으므로 이 파일은 /works로만 나간다
+const EDITED = 'site/portfolio.json';
 const WORKS_IMG = 'site/img/';
 const WORKS_IMG_PATH = /^\/works\/img\/([A-Za-z0-9][A-Za-z0-9_.-]{0,99}\.(png|jpe?g|webp|gif))$/i;
 const IMG_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
@@ -174,9 +176,9 @@ async function listDrawings(req: Request, env: Env, url: URL, owner = false): Pr
     const denied = await charge(env, 'list');
     if (denied) return denied;
   }
-  type Row = { id: string; title: string; created_at: string; deleting?: number };
+  type Row = { id: string; title: string; created_at: string; deleting?: number; approved?: number; blockable?: number };
   const selection = owner
-    ? 'SELECT id, title, created_at, deleting FROM drawings WHERE (approved=1 OR deleting=1)'
+    ? 'SELECT id, title, created_at, deleting, approved, moderation_key IS NOT NULL AS blockable FROM drawings WHERE 1=1'
     : 'SELECT id, title, created_at FROM drawings WHERE approved=1';
   /* 한 장을 더 읽어 뒤에 더 있는지 안다 */
   const q = cur
@@ -185,14 +187,60 @@ async function listDrawings(req: Request, env: Env, url: URL, owner = false): Pr
   const { results } = await q.all<Row>();
   const rows = results.slice(0, limit), last = rows[rows.length - 1];
   const next = results.length > limit && last ? last.created_at + '|' + last.id : null;
-  return json(req, env, 200, { items: rows.map(r => ({ id:r.id,title:r.title,created_at:r.created_at,...(r.deleting?{deleting:true}:{}), image: '/img/' + r.id + '.jpg' })), next }, { 'Cache-Control': 'no-store' });
+  return json(req, env, 200, { items: rows.map(r => ({ id:r.id,title:r.title,created_at:r.created_at,...(owner && !r.blockable?{noBlock:true}:{}),...(r.deleting?{deleting:true}:r.approved===0?{pending:true}:{}), image: '/img/' + r.id + '.jpg' })), next }, { 'Cache-Control': 'no-store' });
+}
+
+async function portfolio(req: Request, env: Env, url: URL): Promise<Response> {
+  const name = url.searchParams.get('image');
+  if (req.method === 'GET') {
+    if (name !== null) {
+      const match = WORKS_IMG_PATH.exec('/works/img/' + name);
+      if (!match || name.includes('..')) return new Response(null,{status:400});
+      const file = await env.BUCKET.get(WORKS_IMG + name);
+      return file ? new Response(file.body,{headers:{'Content-Type':IMG_TYPES[match[2].toLowerCase()]}}) : new Response(null,{status:404});
+    }
+    const edited = await env.BUCKET.get(EDITED);
+    const source = edited ?? await env.BUCKET.get(WORKS_KEY);
+    return Response.json({version:edited?.etag ?? '', items:source ? cleanWorks(await source.json()) : []});
+  }
+  if (req.method !== 'POST') return new Response(null,{status:405});
+  const bytes = await readCapped(req,name===null?512_000:4_000_000);
+  if (!bytes) return new Response(null,{status:413});
+  if (name !== null) {
+    const pic = safeJpeg(bytes);
+    if (!pic || pic.w*pic.h>16_000_000) return new Response(null,{status:400});
+    const src = 'upload-'+crypto.randomUUID()+'.jpg';
+    await env.BUCKET.put(WORKS_IMG+src,pic.bytes,{httpMetadata:{contentType:'image/jpeg'}});
+    return Response.json({src,w:pic.w,h:pic.h});
+  }
+  let data;
+  try { data = JSON.parse(new TextDecoder().decode(bytes)); } catch { return new Response(null,{status:400}); }
+  const items = cleanWorks(data?.items);
+  if (!Array.isArray(data?.items) || typeof data.version !== 'string' || !items.length || items.length !== data.items.length ||
+      items.some(w=>!w.title.trim() || !w.slug) || new Set(items.map(w=>w.slug)).size !== items.length ||
+      new Set(items.map(w=>w.sort)).size !== items.length ||
+      data.items.some((w:{slug:string;images?:unknown[]})=>w.images && (!Array.isArray(w.images) ||
+        w.images.length!==(items.find(i=>i.slug===w.slug)?.images?.length ?? 0)))) return new Response(null,{status:400});
+  const projects = list(req.headers.get('X-Projects') ?? '');
+  if (projects.length && (items.length !== projects.length || items.some(w=>!projects.includes(w.slug!)))) return new Response(null,{status:400});
+  const saved = await env.BUCKET.put(EDITED,JSON.stringify(items),{
+    onlyIf:data.version ? {etagMatches:data.version} : {etagDoesNotMatch:'*'},
+    httpMetadata:{contentType:'application/json'}
+  });
+  return saved ? Response.json({version:saved.etag,items}) : new Response(null,{status:409});
 }
 
 // Only the private service binding calls this function.
 export async function moderate(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url);
+  if (url.pathname === '/portfolio') return portfolio(req, env, url);
   if (url.pathname === '/drawings' && req.method === 'GET') return listDrawings(req, env, url, true);
   const action = url.searchParams.get('action');
+  if (url.pathname === '/drawings' && req.method === 'POST' && action === 'upload') {
+    const title = cleanTitle(url.searchParams.get('title'));
+    if (!title) return new Response(null,{status:400});
+    return saveDrawing(req,env,title,null);
+  }
   const now = Math.floor(Date.now()/1000);
   if (url.pathname === '/status' && req.method === 'GET') {
     const locked = await env.DB.prepare("SELECT value FROM guest_settings WHERE name='locked'").first<{value:number}>();
@@ -211,7 +259,17 @@ export async function moderate(req: Request, env: Env): Promise<Response> {
   }
   const id = url.pathname.slice(1);
   if (!UUID.test(id)) return new Response(null, {status: 400});
-  if (req.method === 'GET') return image(req, env, id);
+  if (req.method === 'GET') return image(req, env, id, true);
+  if (req.method === 'POST' && action === 'rename') {
+    const title = cleanTitle(url.searchParams.get('title'));
+    if (!title) return new Response(null,{status:400});
+    const saved = await env.DB.prepare('UPDATE drawings SET title=?2 WHERE id=?1 AND deleting=0 RETURNING title').bind(id,title).first();
+    return saved ? Response.json(saved) : new Response(null,{status:404});
+  }
+  if (req.method === 'POST' && (action === 'publish' || action === 'hide')) {
+    const saved = await env.DB.prepare('UPDATE drawings SET approved=?2 WHERE id=?1 AND deleting=0 RETURNING id').bind(id,action==='publish'?1:0).first();
+    return new Response(null,{status:saved?204:404});
+  }
   if (req.method === 'POST' && action === 'unblock') {
     await env.DB.prepare('DELETE FROM restrictions WHERE ticket=?1').bind(id).run();
     return new Response(null,{status:204});
@@ -220,14 +278,14 @@ export async function moderate(req: Request, env: Env): Promise<Response> {
     const days=Number(url.searchParams.get('days') ?? 30);
     if (![1,7,30].includes(days)) return new Response(null,{status:400});
     const block = await env.DB.prepare(`INSERT INTO restrictions (subject,ticket,started,expires)
-      SELECT moderation_key,id,?2,?3 FROM drawings WHERE id=?1 AND approved=1 AND moderation_key IS NOT NULL
+      SELECT moderation_key,id,?2,?3 FROM drawings WHERE id=?1 AND deleting=0 AND moderation_key IS NOT NULL
       AND unixepoch(created_at)>?2-2592000
       ON CONFLICT(subject) DO UPDATE SET expires=max(excluded.expires,restrictions.expires),ticket=excluded.ticket,started=excluded.started
       RETURNING expires`).bind(id,now,now+days*86400).first();
     return block?Response.json(block):new Response(null,{status:409});
   }
   if (req.method !== 'DELETE') return new Response(null, {status: 405});
-  const row = await env.DB.prepare('UPDATE drawings SET approved=0,deleting=1 WHERE id=?1 AND (approved=1 OR deleting=1) RETURNING id').bind(id).first();
+  const row = await env.DB.prepare('UPDATE drawings SET approved=0,deleting=1 WHERE id=?1 RETURNING id').bind(id).first();
   if (!row) return new Response(null, {status: 404});
   // Keep the row available for retry if storage deletion fails.
   try {
@@ -239,8 +297,8 @@ export async function moderate(req: Request, env: Env): Promise<Response> {
   return new Response(null, {status: 204});
 }
 
-async function image(req: Request, env: Env, id: string): Promise<Response> {
-  const ok = await env.DB.prepare('SELECT 1 AS x FROM drawings WHERE id = ?1 AND approved = 1').bind(id).first();
+async function image(req: Request, env: Env, id: string, owner = false): Promise<Response> {
+  const ok = await env.DB.prepare('SELECT 1 AS x FROM drawings WHERE id=?1 AND deleting=0 AND (approved=1 OR ?2=1)').bind(id,owner?1:0).first();
   const obj = ok ? await env.BUCKET.get('d/' + id + '.jpg') : null;
   if (!obj) return fail(req, env, 404, 'not found');
   return new Response(obj.body, { status: 200, headers: { ...BASE_HEADERS, ...cors(req, env), 'Content-Type': 'image/jpeg', 'Content-Length': String(obj.size), 'Cache-Control': 'no-store', 'Cross-Origin-Resource-Policy': 'cross-origin' } });
@@ -252,9 +310,11 @@ async function works(req: Request, env: Env): Promise<Response> {
   if (!origin || !list(env.ALLOWED_ORIGINS).includes(origin)) return fail(req, env, 403, 'origin not allowed');
   const denied = await charge(env, 'media');
   if (denied) return denied;
-  const obj = await env.BUCKET.get(WORKS_KEY);
+  const edited = await env.BUCKET.get(EDITED);
+  if (!edited && new URL(req.url).searchParams.has('edited')) return new Response(null,{status:204,headers:{...BASE_HEADERS,...cors(req,env),'Cache-Control':'no-store'}});
+  const obj = edited ?? await env.BUCKET.get(WORKS_KEY);
   if (!obj) return fail(req, env, 404, 'not found');
-  return new Response(obj.body, { status: 200, headers: { ...BASE_HEADERS, ...cors(req, env), 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'X-Robots-Tag': 'noindex, nofollow' } });
+  return new Response(obj.body, { status: 200, headers: { ...BASE_HEADERS, ...cors(req, env), 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': edited ? 'no-cache' : 'public, max-age=300', 'X-Robots-Tag': 'noindex, nofollow' } });
 }
 
 async function worksImage(req: Request, env: Env, name: string, ext: string): Promise<Response> {
@@ -284,6 +344,11 @@ async function post(req: Request, env: Env, ctx: ExecutionContext, url: URL): Pr
   if (env.LIMITER && !(await env.LIMITER.limit({ key: net })).success) return fail(req, env, 429, 'slow down');
   if (!(await turnstileOk(env, token, ip))) return fail(req, env, 403, 'verification failed');
 
+  return saveDrawing(req,env,title,net);
+}
+
+// Only the authenticated admin binding can add a drawing without a visitor network.
+async function saveDrawing(req: Request, env: Env, title: string, net: string | null): Promise<Response> {
   const body = await readCapped(req, MAX_BYTES);
   if (!body) return fail(req, env, 413, 'too large');
   const pic = safeJpeg(body);
@@ -291,19 +356,27 @@ async function post(req: Request, env: Env, ctx: ExecutionContext, url: URL): Pr
 
   const day = new Date().toISOString().slice(0,10);
   if (net==='unknown') return fail(req,env,503,'network unavailable');
-  const denied = await charge(env, 'post');
-  if (denied) return denied;
-  const subject = await ipHash(net,env.IP_SALT + ':guest-moderation');
-  const blocked = await env.DB.prepare("SELECT 1 FROM restrictions WHERE subject=?1 AND expires>unixepoch() UNION ALL SELECT 1 FROM guest_settings WHERE name='locked' AND value=1").bind(subject).first();
-  if(blocked) return fail(req,env,423,'posting unavailable');
-  const who = await ipHash(net, env.IP_SALT + ':' + day);
+  if (net !== null) {
+    const denied = await charge(env, 'post');
+    if (denied) return denied;
+  }
+  const subject = net === null ? null : await ipHash(net,env.IP_SALT + ':guest-moderation');
+  const limits = await env.DB.prepare(`SELECT
+    EXISTS(SELECT 1 FROM restrictions WHERE subject=?1 AND expires>unixepoch() UNION ALL SELECT 1 FROM guest_settings WHERE name='locked' AND value=1) AS blocked,
+    COALESCE((SELECT n FROM quota WHERE k='*' AND day=?2),0) AS total`)
+    .bind(subject,day).first<{blocked:number;total:number}>();
+  if(!limits) return fail(req,env,503,'limits unavailable');
+  if(limits.blocked) return fail(req,env,423,'posting unavailable');
+
   const perIP=Math.min(100,int(env.DAILY_PER_IP,5)), daily=Math.min(200,int(env.DAILY_TOTAL,200));
   const max=Math.min(2000,int(env.MAX_STORED,2000));
-  if(!daily || !perIP || !max) return fail(req,env,429,'guestbook is full');
-  const total=await env.DB.prepare("SELECT n FROM quota WHERE k='*' AND day=?1").bind(day).first<{n:number}>();
-  if(total && total.n>=daily) return fail(req,env,429,'guestbook is full for today');
-  if(await bump(env,who,day,perIP)>perIP) return fail(req,env,429,'daily limit reached');
-  const id=crypto.randomUUID(), key='d/'+id+'.jpg', approved=env.REQUIRE_APPROVAL==='0'?1:0;
+  if(!daily || (net!==null && !perIP) || !max) return fail(req,env,429,'guestbook is full');
+  if(limits.total>=daily) return fail(req,env,429,'guestbook is full for today');
+  if(net!==null){
+    const who = await ipHash(net, env.IP_SALT + ':' + day);
+    if(await bump(env,who,day,perIP)>perIP) return fail(req,env,429,'daily limit reached');
+  }
+  const id=crypto.randomUUID(), key='d/'+id+'.jpg', approved=net===null || env.REQUIRE_APPROVAL==='0'?1:0;
   // Reserve storage atomically. The insert trigger transfers the slot to the drawing.
   const slot=await env.DB.prepare(`INSERT INTO upload_slots(id)
     SELECT ?1 WHERE (SELECT count(*) FROM drawings)+(SELECT count(*) FROM upload_slots) < ?2

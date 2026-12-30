@@ -121,6 +121,21 @@ export async function handle(req: Request, env: StatsEnv, o: { base?: string; no
   const path = url.pathname.startsWith(base) ? url.pathname.slice(base.length) : '';
   try {
     if (path === '/hit') return req.method === 'POST' ? await hit(req, env, now, later) : reply(405, { Allow: 'POST' });
+    if (path === '/admin/portfolio' && env.guest) {
+      if (!['GET','POST'].includes(req.method)) return reply(405);
+      if ((env.ADMIN_TOKEN ?? '').length < 32) return reply(503);
+      const preview = req.method === 'GET' && url.searchParams.has('image');
+      const limiter = preview ? env.PREVIEW_LIMITER : env.MODERATION_LIMITER;
+      const denied = await authenticate(req,{...env,ADMIN_LIMITER:limiter ?? env.ADMIN_LIMITER},'portfolio:');
+      if (denied) return denied;
+      if (req.method === 'POST' && req.headers.get('Origin') !== url.origin) return reply(403);
+      const target = new URL('https://guest.internal/portfolio');
+      const image = url.searchParams.get('image');
+      if (image !== null) target.searchParams.set('image',image);
+      const init = {method:req.method,body:req.body,duplex:'half',headers:{'X-Projects':env.PROJECTS ?? ''}};
+      const res = await env.guest(new Request(target,init));
+      return new Response(res.body,{status:res.status,headers:{...BASE,'Content-Type':res.headers.get('Content-Type') ?? 'application/json'}});
+    }
     const guest = path === '/admin/guest' && env.guest;
     if (guest) {
       if (!['GET','POST','DELETE'].includes(req.method)) return reply(405);
@@ -135,15 +150,18 @@ export async function handle(req: Request, env: StatsEnv, o: { base?: string; no
       const action = url.searchParams.get('action') ?? '';
       if (req.method !== 'GET' && req.headers.get('Origin') !== url.origin) return reply(403);
       if (req.method === 'DELETE' && (!id || action)) return reply(400);
-      if (req.method === 'POST' && !(id ? ['block','unblock'] : ['lock','unlock']).includes(action)) return reply(400);
+      if (req.method === 'POST' && !(id ? ['block','unblock','publish','hide','rename'] : ['lock','unlock','upload']).includes(action)) return reply(400);
       if (req.method === 'GET' && action && (action !== 'status' || id)) return reply(400);
-      const target = new URL('https://guest.internal/' + (id ?? (action==='status'?'status':req.method==='POST'?'settings':'drawings')));
+      const upload = req.method === 'POST' && action === 'upload';
+      const target = new URL('https://guest.internal/' + (id ?? (action==='status'?'status':settings?'settings':'drawings')));
+      if(upload || action==='rename')target.searchParams.set('title',url.searchParams.get('title') ?? '');
       if(action)target.searchParams.set('action',action);
       target.searchParams.set('days',url.searchParams.get('days') ?? '30');
       target.searchParams.set('limit','12');
       const before = url.searchParams.get('before');
       if (before) target.searchParams.set('before',before);
-      const res = await guest(new Request(target, {method:req.method}));
+      const init = {method:req.method,body:upload?req.body:null,duplex:'half'};
+      const res = await guest(new Request(target, init));
       return new Response(res.body, {status:res.status, headers: {...BASE,'Content-Type':res.headers.get('Content-Type') ?? 'application/json'}});
     }
     if (path !== '/admin' && path !== '/admin/data') return reply(404);
@@ -152,7 +170,7 @@ export async function handle(req: Request, env: StatsEnv, o: { base?: string; no
     if (path === '/admin/data') return await authenticate(req, env) ?? await data(req, env, now);
     const nonce = crypto.randomUUID().replaceAll('-', '');
     return new Response(page(nonce, base + '/admin/data', env.MOCK === true, !!env.guest), { headers: { ...BASE, 'Content-Type': 'text/html; charset=utf-8', 'X-Frame-Options': 'DENY', 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Resource-Policy': 'same-origin',
-      'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; img-src blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'` } });
+      'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; img-src 'self' blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'` } });
   } catch (e) {
     console.error('stats error', e instanceof Error ? e.name : 'unknown');      // 요청의 값은 기록에 남기지 않는다
     return json(500, { error: 'server error' });

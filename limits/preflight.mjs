@@ -13,7 +13,7 @@ export function issues(config,guest){
   check(config.d1_databases?.some(b=>b.binding==='DB' && /^[a-f0-9-]{36}$/i.test(b.database_id) && !/^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(b.database_id)),'D1 ID');
   check(config.triggers?.crons?.includes(guest?'12 0 * * *':'0 19 * * *'),'retention schedule');
   check(['0','1'].includes(v.PAUSE),'pause flag');
-  check((caps.character+caps.media+caps.preview)*31<10000000 && caps.post*31<1000000,'R2 operations');
+  check((caps.character+2*caps.media+2*caps.preview)*31<10000000 && (caps.post+caps.portfolio)*31<1000000,'R2 operations');
   check(caps.admin*140001+(caps.list+caps.review)*2000+caps.preview+caps.remove+caps.settings+caps.rejected+caps.post*2000+caps.status*2000 < 4000000,'D1 read margin');
   check(config.r2_buckets?.some(b=>b.binding===(guest?'BUCKET':'MODELS') && b.bucket_name && !b.bucket_name.includes('REPLACE_WITH')),'R2 binding');
   if(guest){

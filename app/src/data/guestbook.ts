@@ -58,23 +58,33 @@ function turnstile(): Promise<Turnstile> {
     document.head.appendChild(s);
   }));
 }
+export function prepareGuest(): void {
+  if (gbOn) void turnstile().catch(() => {}); // 올릴 때 다시 시도한다
+}
 export const HUMAN_WAIT_MS = 120000;
 /** 토큰은 한 번만 쓸 수 있고 5분 동안만 유효하다 */
 export async function humanToken(host: HTMLElement): Promise<string> {
   const t = await turnstile();
+  const dialog = host.closest('dialog')!;
+  if (!host.isConnected || host.closest('[hidden]')) throw new DOMException('Cancelled', 'AbortError');
+  dialog.showModal();
   return new Promise<string>((res, rej) => {
     let id: string | null | undefined, done = false;
     const end = (fn: () => void): void => {
       if (done) return; done = true; clearTimeout(timer);
       if (id) { try { t.remove(id); } catch { } }
+      dialog.removeEventListener('close', cancel);
+      dialog.close();
       host.replaceChildren();
       fn();
     };
+    const cancel = (): void => end(() => rej(new DOMException('Cancelled', 'AbortError')));
+    dialog.addEventListener('close', cancel);
     const no = (): void => end(() => rej(new GbError(403, 'human check failed')));
     const timer = setTimeout(no, HUMAN_WAIT_MS);
     try {
       id = t.render(host, {
-        sitekey: SITEKEY, action: 'guestbook', size: 'compact', appearance: 'interaction-only', theme: 'light',
+        sitekey: SITEKEY, action: 'guestbook', size: 'compact', appearance: 'always', theme: 'light',
         callback: token => end(() => res(token)),
         'error-callback': no, 'timeout-callback': no, 'unsupported-callback': no, 'expired-callback': no,
       });
@@ -85,9 +95,11 @@ export async function humanToken(host: HTMLElement): Promise<string> {
 }
 
 export async function saveGuest(canvas: HTMLCanvasElement, title: string, host: HTMLElement): Promise<{ id: string; pending: boolean }> {
-  const blob = await new Promise<Blob | null>(r => canvas.toBlob(r, 'image/jpeg', 0.86));
+  const [blob, token] = await Promise.all([
+    new Promise<Blob | null>(r => canvas.toBlob(r, 'image/jpeg', 0.86)),
+    humanToken(host)
+  ]);
   if (!blob) throw new GbError(400, 'could not turn the drawing into a file');
-  const token = await humanToken(host);
   const j = await timed(30000, async signal => {
     const r = await fetch(API + '/drawings?title=' + encodeURIComponent(title), { method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'X-Turnstile-Token': token }, body: blob, signal });
     if (!r.ok) throw new GbError(r.status, 'save failed');

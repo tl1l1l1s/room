@@ -1,6 +1,6 @@
 /* WORKS_JSON에 works.json 경로가 있으면 카드를 페이지에 넣고, 없으면 'null'을 준다 */
 import { cleanWorks, NAME } from '../src/data/work-schema.ts';
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { writeFileSync, copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 
@@ -31,6 +31,7 @@ export function worksMedia() {
     closeBundle() {
       const w = read();
       if (!w) return;
+      writeFileSync(join(out, 'portfolio.json'), JSON.stringify(w.cards));
       const names = new Set();
       for (const c of w.cards) for (const s of [c && c.icon, c && c.image, ...((c && Array.isArray(c.images) ? c.images : []).map(i => (typeof i === 'string' ? i : i && i.src)))])
         if (typeof s === 'string' && NAME.test(s) && !s.includes('..')) names.add(s);

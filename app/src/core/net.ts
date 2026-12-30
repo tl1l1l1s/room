@@ -24,7 +24,7 @@ export class HttpError extends Error {
   readonly status: number; constructor(status: number) { super('HTTP ' + status); this.status = status; }
 }
 
-export async function fetchBytes(url: string, onProgress?: (loaded: number, total: number) => void, stallMs = STALL_MS): Promise<ArrayBuffer> {
+export async function fetchBytes(url: string | Request, onProgress?: (loaded: number, total: number) => void, stallMs = STALL_MS): Promise<ArrayBuffer> {
   const ac = typeof AbortController === 'function' ? new AbortController() : null;
   let fail!: (e: Error) => void;
   const stalled = new Promise<never>((_, no) => { fail = no; });
@@ -47,7 +47,7 @@ export async function fetchBytes(url: string, onProgress?: (loaded: number, tota
     return out.buffer;
   })();
   work.catch(() => { /* 시간 초과로 먼저 끝난 뒤의 실패를 여기서 받는다 */ });
-  try { return await modelBytes(url,await Promise.race([work, stalled])); }
+  try { return await modelBytes(typeof url === 'string' ? url : url.url,await Promise.race([work, stalled])); }
   finally { watch.stop(); }
 }
 
