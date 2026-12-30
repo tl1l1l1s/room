@@ -1,0 +1,62 @@
+name: Deploy room
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: room-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      WORKS_JSON: ${{ github.workspace }}/works.json
+      WRANGLER_SEND_METRICS: 'false'
+      WRANGLER_HIDE_BANNER: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26'
+      - name: Install and test
+        run: |
+          for dir in app guestbook-worker site-worker; do
+            npm --prefix "$dir" ci --no-audit --no-fund
+          done
+          npm --prefix guestbook-worker run check
+          npm --prefix guestbook-worker run test:unit
+          npm --prefix stats test
+          npm --prefix site-worker run check
+          npm --prefix site-worker test
+      - name: Restore verified production assets
+        run: node .github/room-assets.mjs
+      - name: Read existing Worker bindings
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node .github/room-workers.mjs
+      - name: Build and validate both Workers
+        run: |
+          npm --prefix app run build
+          for dir in guestbook-worker site-worker; do
+            npm --prefix "$dir" run deploy -- --dry-run
+          done
+      - name: Deploy guestbook then site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          : "${CLOUDFLARE_API_TOKEN:?Missing CLOUDFLARE_API_TOKEN}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Missing CLOUDFLARE_ACCOUNT_ID}"
+          for dir in guestbook-worker site-worker; do
+            npm --prefix "$dir" run deploy -- --keep-vars --message "$GITHUB_SHA"
+          done
